@@ -1,25 +1,46 @@
 """IRQuant - Streamlit front end."""
 from __future__ import annotations
 
+import hashlib
+import importlib
+import sys
 from pathlib import Path
 
 import streamlit as st
 
-from irquant import io as irio
-from irquant import report
-from irquant.digitize import digitize_image
-from irquant.library import load_library
-from irquant.pipeline import analyse
-
 ROOT = Path(__file__).parent
 EXAMPLES = ROOT / "examples"
+
+# Streamlit Cloud re-runs app.py after a push but keeps the irquant modules it
+# imported earlier (and the library they built). A fingerprint of the source
+# files detects a new version; the modules are then reloaded in dependency
+# order and the cached library is rebuilt.
+CODE_FILES = sorted((ROOT / "irquant").glob("*.py")) + [ROOT / "scripts" / "build_library.py"]
+CODE_VERSION = hashlib.sha1(b"".join(f.read_bytes() for f in CODE_FILES)).hexdigest()[:12]
+if st.session_state.get("_code_seen") != CODE_VERSION and "irquant" in sys.modules:
+    if getattr(sys.modules["irquant"], "_code_version", None) != CODE_VERSION:
+        for name in ("irquant", "irquant.io", "irquant.preprocess", "irquant.library",
+                     "irquant.hooke", "irquant.quantify", "irquant.pipeline",
+                     "irquant.digitize", "irquant.report"):
+            if name in sys.modules:
+                importlib.reload(sys.modules[name])
+st.session_state["_code_seen"] = CODE_VERSION
+
+import irquant  # noqa: E402
+from irquant import io as irio  # noqa: E402
+from irquant import report  # noqa: E402
+from irquant.digitize import digitize_image  # noqa: E402
+from irquant.library import load_library  # noqa: E402
+from irquant.pipeline import analyse  # noqa: E402
+
+irquant._code_version = CODE_VERSION
 
 st.set_page_config(page_title="IRQuant - IR quantitative estimation", page_icon="🧪",
                    layout="centered")
 
 
 @st.cache_resource(show_spinner="First start: downloading the reference library from NIST and SWGDRUG (about 3 minutes, once)...")
-def ensure_data() -> bool:
+def ensure_data(code_version: str) -> bool:
     """The NIST spectra are not stored in the repo; fetch them once per server."""
     import json
     import runpy
@@ -30,6 +51,7 @@ def ensure_data() -> bool:
         if lib_json.exists() else set()
     if have != wanted:        # first start, or the compound list changed in the code
         runpy.run_path(script, run_name="__main__")
+    load_library.cache_clear()        # spectra built by this code version
     if not (EXAMPLES / "hydrochlorothiazide_other_lab_KBr.jdx").exists():
         try:   # examples are optional; never block the app on them
             runpy.run_path(str(ROOT / "scripts" / "make_examples.py"), run_name="__main__")
@@ -39,7 +61,7 @@ def ensure_data() -> bool:
 
 
 try:
-    ensure_data()
+    ensure_data(CODE_VERSION)
 except Exception as e:
     st.error(f"Could not download the reference library from NIST: {e}. Please reload later.")
     st.stop()
