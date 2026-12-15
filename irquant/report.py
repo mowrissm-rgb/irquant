@@ -131,7 +131,14 @@ def build(an: Analysis) -> list[dict]:
     res = f"**{main.name}: {main_f:.1f} % ± {pm} %** of the sample (w/w, semi-quantitative)"
     if rest:
         res += f"<br>Other components: {100 - main_f:.1f} %  ({rest_txt})"
-    blocks.append(B("result", res))
+    summary = {
+        "main": main.name, "pct": main_f, "pm": pm, "role": main.role,
+        "hqi": next(h["hqi"] for h in an.hits if h["ref"].id == main.id),
+        "r2": c.r2,
+        "components": [(r.name, r.role, f) for r, f, _ in api_rows],
+        "reliable": c.r2 >= 0.90,
+    }
+    blocks.append(B("summary", summary))
     for w in an.warnings:
         blocks.append(B("warning", w))
 
@@ -184,6 +191,10 @@ def build(an: Analysis) -> list[dict]:
     blocks.append(B("text",
         f"Unmixing (section 4) detects **{len(c.refs)}** component(s): "
         + ", ".join(r.name for r in c.refs) + f". Main compound: **{main.name}**."))
+    blocks.append(B("key", f"Identified: **{main.name}** ({main.role}), "
+                    f"HQI {summary['hqi']:.1f}"
+                    + (f"; with {', '.join(r.name for r in c.refs if r.id != main.id)}"
+                       if len(c.refs) > 1 else "")))
     for r in c.refs:
         if r.smiles:
             png = structure_png(r.smiles)
@@ -246,6 +257,8 @@ def build(an: Analysis) -> list[dict]:
     lines.append(f"Goodness of fit: R² = {c.r2:.4f}  (1.000 = sample fully explained by the library)")
     lines.append(f"Closure Σcᵢ = {S:.3f} (≈1 when nothing is missing from the model)")
     blocks.append(B("calc", lines, title="Substitution"))
+    blocks.append(B("key", f"CLS result: **{main.name} = {main_f:.1f} %** w/w  "
+                    f"(R² = {c.r2:.3f})"))
     if c.dropped:
         blocks.append(B("text", "Tested and rejected (< 2 %): " + ", ".join(r.name for r in c.dropped) + "."))
     blocks.append(B("image", fig_fit(an), caption="Figure 2. CLS fit; shaded areas are each "
@@ -263,6 +276,7 @@ def build(an: Analysis) -> list[dict]:
             f"A_std  (integrated band area, reference) = {an.marker_ref_area:.5f}",
             f"% content = ({an.marker_sample_area:.5f} / {an.marker_ref_area:.5f}) × 100 = {pct:.1f} %"],
             title="Calculation"))
+        blocks.append(B("key", f"Single-band check: **{main.name} = {pct:.1f} %**"))
         diff = pct - main_f
         blocks.append(B("text",
             f"Single-band estimate {pct:.1f} % vs CLS {main_f:.1f} % (difference {diff:+.1f} %). "
@@ -271,7 +285,7 @@ def build(an: Analysis) -> list[dict]:
 
     # ---------------- 5. conclusion
     blocks.append(B("h2", "5. Result"))
-    blocks.append(B("result", res))
+    blocks.append(B("summary", summary))
     blocks.append(B("h2", "Assumptions and limitations"))
     blocks.append(B("note", [
         "Semi-quantitative: no calibration standards were measured with this sample. "
@@ -291,6 +305,48 @@ def build(an: Analysis) -> list[dict]:
         f"{r.name}: {r.meta['source']}; {r.meta['origin'] or r.meta['owner']}; state: "
         f"{r.meta['state']}. {r.meta['url']}" for r in c.refs]))
     return blocks
+
+
+# ---------------------------------------------------------------- result card
+CARD_CSS = """
+.irq-card{border:2px solid #1f3b73;border-radius:14px;padding:18px 22px;margin:10px 0 18px;
+  background:linear-gradient(180deg,#eef3fb 0%,#ffffff 100%);color:#1a1a1a;font-family:inherit}
+.irq-card .lbl{font-size:.8em;letter-spacing:.08em;text-transform:uppercase;color:#1f3b73;font-weight:700}
+.irq-card .name{font-size:1.35em;font-weight:700;margin-top:2px}
+.irq-card .pct{font-size:3.2em;font-weight:800;color:#0b7a3b;line-height:1.1}
+.irq-card .pct small{font-size:.35em;color:#444;font-weight:600}
+.irq-card .meta{font-size:.85em;color:#444;margin-top:4px}
+.irq-card .bar{display:flex;height:16px;border-radius:8px;overflow:hidden;margin:12px 0 8px;border:1px solid #ccd}
+.irq-card .bar div{height:100%}
+.irq-card table{border-collapse:collapse;width:100%;font-size:.92em}
+.irq-card td{padding:3px 6px;border-bottom:1px solid #e3e7ef}
+.irq-card td.r{text-align:right;font-weight:700}
+.irq-card .warn{color:#a15c00;font-weight:600;font-size:.85em;margin-top:6px}
+.irq-key{background:#fff6cc;border-left:5px solid #e0a800;padding:8px 12px;margin:8px 0;
+  border-radius:4px;color:#1a1a1a}
+"""
+_PALETTE = ["#0b7a3b", "#1f77b4", "#ff7f0e", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f"]
+
+
+def card_html(d: dict) -> str:
+    comps = d["components"]
+    bar = "".join(f'<div style="width:{f:.2f}%;background:{_PALETTE[i % len(_PALETTE)]}" '
+                  f'title="{html.escape(n)} {f:.1f} %"></div>' for i, (n, _, f) in enumerate(comps))
+    rows = "".join(
+        f'<tr><td><span style="color:{_PALETTE[i % len(_PALETTE)]}">■</span> {html.escape(n)}'
+        f' <span style="color:#666">({html.escape(r)})</span></td><td class="r">{f:.1f} %</td></tr>'
+        for i, (n, r, f) in enumerate(comps))
+    warn = "" if d["reliable"] else (
+        '<div class="warn">⚠ Low fit quality (R² &lt; 0.90): treat these numbers with caution.</div>')
+    return (f'<div class="irq-card"><div class="lbl">Main result · quantitative estimation</div>'
+            f'<div class="name">{html.escape(d["main"])}</div>'
+            f'<div class="pct">{d["pct"]:.1f} % <small>± {d["pm"]} % w/w (semi-quantitative)</small></div>'
+            f'<div class="meta">Identification HQI {d["hqi"]:.1f} / 100 · fit R² = {d["r2"]:.3f}</div>'
+            f'<div class="bar">{bar}</div><table>{rows}</table>{warn}</div>')
+
+
+def key_html(text: str) -> str:
+    return f'<div class="irq-key">★ {_md_inline(text)}</div>'
 
 
 # ---------------------------------------------------------------- HTML export
@@ -314,7 +370,7 @@ h1{border-bottom:2px solid #1f3b73}h2{color:#1f3b73;margin-top:1.6em}
 .result{background:#eaf5ea;border:1px solid #2e7d32;padding:.8em 1em;font-size:1.1em}
 .warning{background:#fff4e5;border:1px solid #e69500;padding:.6em 1em}
 table{border-collapse:collapse;font-size:.9em}td,th{border:1px solid #ccc;padding:.3em .6em}
-figcaption{font-size:.85em;color:#555}"""
+figcaption{font-size:.85em;color:#555}""" + CARD_CSS
     out = [f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>IR Quantitative Estimation Report</title><style>{css}</style></head><body>"]
     for b in blocks:
         k, v = b["kind"], b["content"]
@@ -328,6 +384,10 @@ figcaption{font-size:.85em;color:#555}"""
             out.append(f"<div class='result'>{_md_inline(v)}</div>")
         elif k == "warning":
             out.append(f"<div class='warning'>⚠ {_md_inline(v)}</div>")
+        elif k == "summary":
+            out.append(card_html(v))
+        elif k == "key":
+            out.append(key_html(v))
         elif k == "calc":
             t = f"<b>{html.escape(b.get('title',''))}</b>" if b.get("title") else ""
             out.append(f"<div class='calc'>{t}{html.escape(chr(10).join(v))}</div>")

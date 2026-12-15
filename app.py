@@ -88,6 +88,7 @@ except Exception as e:  # show a readable message instead of a traceback
     st.error(f"Could not analyse **{name}**: {e}")
     st.stop()
 
+st.markdown(f"<style>{report.CARD_CSS}</style>", unsafe_allow_html=True)
 for n in spec.notes:
     st.caption(n)
 
@@ -105,6 +106,10 @@ for b in blocks:
         st.success(v.replace("<br>", "  \n"))
     elif k == "warning":
         st.warning(v)
+    elif k == "summary":
+        st.markdown(report.card_html(v), unsafe_allow_html=True)
+    elif k == "key":
+        st.markdown(report.key_html(v), unsafe_allow_html=True)
     elif k == "calc":
         if b.get("title"):
             st.markdown(f"*{b['title']}*")
