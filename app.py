@@ -11,10 +11,29 @@ from irquant.digitize import digitize_image
 from irquant.library import load_library
 from irquant.pipeline import analyse
 
-EXAMPLES = Path(__file__).parent / "examples"
+ROOT = Path(__file__).parent
+EXAMPLES = ROOT / "examples"
 
 st.set_page_config(page_title="IRQuant - IR quantitative estimation", page_icon="🧪",
                    layout="centered")
+
+
+@st.cache_resource(show_spinner="First start: downloading the reference library from NIST...")
+def ensure_data() -> bool:
+    """The NIST spectra are not stored in the repo; fetch them once per server."""
+    import runpy
+    if not (ROOT / "data" / "library" / "library.json").exists():
+        runpy.run_path(str(ROOT / "scripts" / "build_library.py"), run_name="__main__")
+    if not (EXAMPLES / "paracetamol_PNNL_independent.jdx").exists():
+        runpy.run_path(str(ROOT / "scripts" / "make_examples.py"), run_name="__main__")
+    return True
+
+
+try:
+    ensure_data()
+except Exception as e:
+    st.error(f"Could not download the reference library from NIST: {e}. Please reload later.")
+    st.stop()
 st.title("IRQuant")
 st.markdown("**Identification and quantitative estimation of compounds from an IR spectrum.**")
 

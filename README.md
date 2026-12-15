@@ -67,7 +67,7 @@ available, otherwise the PNNL/IARPA solid-phase reflectance set (public domain).
 
 The spectra are **not stored in this repository** (the Coblentz collection is
 © NIST, all rights reserved): `python scripts/build_library.py` downloads them, and the
-Docker build runs it automatically. Every spectrum's source URL is in
+app runs it automatically on first start (about 30 s). Every spectrum's source URL is in
 `data/library/library.json` and printed in each report.
 
 ## Assumptions and limits
@@ -87,6 +87,13 @@ Docker build runs it automatically. Every spectrum's source URL is in
    measured in triplicate → accuracy, linearity (R²), precision, LOD/LOQ (ICH Q2(R2)).
 3. Commercial tablets vs label claim (and vs the UV assay of the IP/BP monograph).
 4. Optional calibration mode for users who have standards.
+
+## Deploy
+
+* **Streamlit Community Cloud (free):** share.streamlit.io → *Create app* → repository
+  `mowrissm-rgb/irquant`, branch `main`, main file `app.py`.
+* **Hugging Face Spaces:** the YAML header and `Dockerfile` are ready for a Docker Space
+  (needs a Hugging Face PRO plan on the free CPU tier).
 
 ## Run locally
 
