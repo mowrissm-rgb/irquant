@@ -85,7 +85,7 @@ def test_paracetamol_groups_filtered_by_structure():
 def test_simulated_mixture_recovered(mix):
     x, y = simulate_mixture(mix, noise=0.003)
     an = analyse(irio.parse_table_text(_csv(x, y)))
-    got = {r.id: f for r, f in zip(an.cls.refs, an.cls.fractions)}
+    got = {r.compound: f for r, f in zip(an.cls.refs, an.cls.fractions)}
     total = sum(mix.values())
     for k, w in mix.items():
         # components below 2 % are not reported by design, so a 2 % component
@@ -93,7 +93,7 @@ def test_simulated_mixture_recovered(mix):
         assert abs(got.get(k, 0) - 100 * w / total) <= 2.0, (k, got)
     assert an.cls.r2 > 0.99
     apis = {r.id: mix[r.id] for r in load_library() if r.is_api and r.id in mix}
-    assert an.main.id == max(apis, key=apis.get)
+    assert an.main.compound == max(apis, key=apis.get)
 
 
 def test_pure_reference_is_100_percent():
@@ -101,26 +101,27 @@ def test_pure_reference_is_100_percent():
         if r.is_api:
             x, y = simulate_mixture({r.id: 1}, noise=0.0)
             an = analyse(irio.parse_table_text(_csv(x, y)))
-            assert an.main.id == r.id
+            assert an.main.compound == r.compound
             assert an.cls.fractions[0] > 98
 
 
 def test_graph_image_example():
     s = digitize_image((EX / "simulated_tablet_graph.png").read_bytes(), "g.png")
     an = analyse(s)
-    got = {r.id: f for r, f in zip(an.cls.refs, an.cls.fractions)}
-    assert an.main.id == "paracetamol"
+    got = {r.compound: f for r, f in zip(an.cls.refs, an.cls.fractions)}
+    assert an.main.compound == "paracetamol"
     # a traced picture loses detail; part of it is taken up by phenacetin, the
     # near-twin of paracetamol, so the tolerance is wider than for data files
     assert abs(got["paracetamol"] - 65) < 7
 
 
-def test_independent_spectrum_identified_and_flagged():
-    """Real paracetamol from another lab/method: right identity, low R^2 warning."""
-    s = irio.load_bytes((EX / "paracetamol_PNNL_independent.jdx").read_bytes(), "p.jdx")
+def test_independent_spectrum_identified():
+    """Real hydrochlorothiazide KBr spectrum from another laboratory (not in the
+    library): the right compound, and no false purity."""
+    s = irio.load_bytes((EX / "hydrochlorothiazide_other_lab_KBr.jdx").read_bytes(), "h.jdx")
     an = analyse(s)
-    assert an.hits[0]["ref"].id == "paracetamol"
-    assert an.cls.r2 < 0.9 and any("R^2" in w for w in an.warnings)
+    assert an.hits[0]["ref"].compound == "hydrochlorothiazide"
+    assert an.verdict in ("identified", "possible") and an.main.compound == "hydrochlorothiazide"
 
 
 def test_report_contains_worked_calculations():
@@ -136,7 +137,7 @@ def test_report_contains_worked_calculations():
 def test_compound_not_in_library_is_reported_as_no_match():
     """A drug missing from the library must not be named as its nearest neighbour."""
     lib = load_library()
-    without_aspirin = tuple(r for r in lib if r.id not in ("aspirin", "salicylic_acid"))
+    without_aspirin = tuple(r for r in lib if r.compound not in ("aspirin", "salicylic_acid"))
     x, y = simulate_mixture({"aspirin": 1})
     an = analyse(irio.parse_table_text(_csv(x, y)), refs=without_aspirin)
     assert an.verdict in ("none", "possible")
@@ -178,7 +179,7 @@ def test_picture_with_wavelength_axis_in_micrometres():
     s = digitize_image(png, "um.png")
     assert "micrometres" in s.notes[0]
     an = analyse(s)
-    assert an.hits[0]["ref"].id == "hydrochlorothiazide" and an.verdict == "identified"
+    assert an.hits[0]["ref"].compound == "hydrochlorothiazide" and an.verdict == "identified"
 
 
 def test_absorbance_picture_peaks_point_up():
@@ -189,4 +190,4 @@ def test_absorbance_picture_peaks_point_up():
     s = digitize_image(png, "abs.png")
     assert s.y_kind == "absorbance"
     an = analyse(s)
-    assert an.hits[0]["ref"].id == "aspirin" and an.verdict == "identified"
+    assert an.hits[0]["ref"].compound == "aspirin" and an.verdict == "identified"

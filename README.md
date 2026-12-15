@@ -32,7 +32,7 @@ IRQuant reports, in lab-notebook form (formula → substituted values → answer
 5. **Result:** e.g. *Paracetamol 64.7 % w/w; other components 35.3 % (lactose 19.7 %,
    cellulose 15.6 %)*, plus assumptions, warnings and data sources.
 
-## Status: feasibility demo (v0.2)
+## Status: feasibility demo (v0.3)
 
 ### Identification on independent real spectra
 
@@ -65,31 +65,54 @@ Identification transfers between instruments; quantitation needs reference spect
 recorded **on the same instrument and method as the samples** (see Roadmap). The
 simulated tests check the software and arithmetic, not real tablets.
 
-## Reference library (demo): 43 compounds
+## Reference library (demo): 78 compounds, 94 spectra
 
-From the [NIST Chemistry WebBook (SRD 69)](https://webbook.nist.gov/chemistry/):
-Coblentz Society evaluated solid-state transmission spectra (KBr disc / mull) where
-available, otherwise the PNNL/IARPA solid-phase reflectance set (public domain).
+Two sources, both downloaded when the app first starts (about 3 minutes):
 
-* **Active ingredients (26):** paracetamol, aspirin, salicylic acid, caffeine*, phenacetin,
-  acetanilide, benzocaine, sulfadiazine, sulfamethoxazole, nicotinamide, nicotinic acid,
-  barbital, phenobarbital, chloramphenicol, chlorpropamide, hydrocortisone, testosterone,
-  hydrochlorothiazide, griseofulvin, diazepam, warfarin, dapsone, primidone, meprobamate,
-  nitrofurantoin, guaifenesin
-* **Excipients (17):** lactose, cellulose*, sucrose, mannitol, sorbitol, stearic acid,
-  talc*, colloidal silica, calcium carbonate, citric acid, tartaric acid, benzoic acid,
-  propylparaben, saccharin, vanillin, urea, glycine
+1. [NIST Chemistry WebBook (SRD 69)](https://webbook.nist.gov/chemistry/): Coblentz
+   Society evaluated solid-state transmission spectra (KBr disc / mull), otherwise the
+   PNNL/IARPA solid-phase reflectance set (public domain). 43 spectra.
+2. [SWGDRUG IR Library v3.1](https://www.swgdrug.org/ir.htm) (Scientific Working Group for
+   the Analysis of Seized Drugs, 15 May 2024): **FTIR-ATR** spectra of structurally
+   confirmed reference materials (Thermo Nicolet iS10), the technique of most college
+   FTIRs. 51 spectra: 35 new compounds and a second (ATR) spectrum of 16 NIST compounds.
 
-\* only a PNNL diffuse-reflectance spectrum exists in NIST: these can be reported as a
-"possible match" but never "identified", and rank below an equally good transmission match.
+* **Active ingredients (58):** acetanilide, alprazolam, aminopyrine, antipyrine, aspirin, barbital,
+  benzocaine, caffeine, carbamazepine, chloramphenicol, chlorpheniramine, chlorpropamide,
+  clonazepam, codeine phosphate, dapsone, dextromethorphan, diazepam, diclofenac sodium,
+  diltiazem, diphenhydramine, ephedrine, griseofulvin, guaifenesin, hydrochlorothiazide,
+  hydrocortisone, hydroxyzine, ibuprofen, ketamine, levamisole, lidocaine (base and HCl),
+  lorazepam, meprobamate, metamizole, methadone, morphine sulfate, naproxen, nicotinamide,
+  nicotinic acid, nitrofurantoin, paracetamol, phenacetin, phenobarbital, primidone,
+  procaine, promethazine, pseudoephedrine, quinine, salicylic acid, sildenafil citrate,
+  sulfadiazine, sulfamethoxazole, tadalafil, testosterone, tetracaine, theophylline,
+  tramadol, warfarin
+* **Excipients (20):** benzoic acid, calcium carbonate, cellulose*, citric acid, colloidal
+  silica, dextrose, fumaric acid, glycine, lactose, mannitol, myo-inositol, propylparaben,
+  saccharin, sorbitol, stearic acid, sucrose, talc, tartaric acid, urea, vanillin
 
-Many common drugs (ibuprofen, diclofenac, metformin, fluconazole, ...) have no solid
-spectrum in NIST; add them from your own instrument (next section).
+\* cellulose has only a PNNL diffuse-reflectance spectrum (distorted bands): it can be
+reported as a "possible match" but never "identified".
 
-The spectra are **not stored in this repository** (the Coblentz collection is
-© NIST, all rights reserved): `python scripts/build_library.py` downloads them, and the
-app runs it automatically on first start (about 3 minutes). Every spectrum's source URL
-is in `data/library/library.json` and printed in each report.
+A compound with two spectra (e.g. paracetamol: NIST Nujol mull + SWGDRUG ATR) is scored by
+whichever matches the sample better and listed once; in the unmixing all its spectra take
+part and their shares are added. Metformin, fluconazole and many other drugs are in neither
+source: add them from your own instrument (next section).
+
+**Licences.** Neither data set is stored in this repository: the Coblentz spectra are
+© NIST and the SWGDRUG library is © SWGDRUG, all rights reserved. `python
+scripts/build_library.py` downloads them from nist.gov and swgdrug.org (the app does this
+itself). Each spectrum's source is in `data/library/library.json` and in every report.
+
+### ATR or transmission?
+
+The app cannot know how a spectrum was recorded, so it matches it both as recorded and
+ATR-corrected and keeps the better form (the report says which). The correction
+`A_corr = A_ATR × ν̄ / 1000 cm⁻¹` removes the wavelength dependence of the ATR penetration
+depth, which makes low-wavenumber bands look too strong. SWGDRUG ATR references are
+compared in the same corrected form. On the 14 compounds with both kinds of spectra it
+raised the HQI between an ATR and a KBr spectrum of the same compound from 60 to 70 on
+average.
 
 ## Your own reference spectra (in-house library)
 
@@ -111,8 +134,12 @@ moisture and sample preparation; HQI = 100·r².
 * a percentage is given only when the compound is not "not in library" and R² ≥ 0.95
   (a pure compound measured in another laboratory fits only to R² ≈ 0.90; a percentage
   from such a fit would be a misleading "purity")
-* if the best match is an excipient but a drug in the fit matches nearly as well
-  (HQI ≥ 40 and ≥ 75 % of the best), the drug is reported (a tablet's API)
+* if another compound scores within 5 HQI points, the verdict is at most **possible
+  match** and both are named ("could also be …"): near-twins such as barbital /
+  phenobarbital, citric / tartaric acid or mannitol / sorbitol cannot be told apart
+  reliably, least of all from a picture
+* if the best match is an excipient but a drug makes up ≥ 25 % of the fit and matches
+  nearly as well (HQI ≥ 40 and ≥ 90 % of the best), the drug is reported (a tablet's API)
 
 ## Graph pictures
 

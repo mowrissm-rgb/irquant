@@ -1,4 +1,5 @@
-"""Build the demo reference library from the NIST Chemistry WebBook.
+"""Build the demo reference library from the NIST Chemistry WebBook and the
+SWGDRUG IR Library (FTIR-ATR).
 
 Downloads solid-state IR spectra (JCAMP-DX) and stores each as a two-column
 CSV (wavenumber_cm-1, absorbance) plus one metadata record in library.json.
@@ -98,6 +99,91 @@ ENTRIES = [
     ("glycine", "Glycine", "Excipient (buffer)", "C56406", 1, "NCC(=O)O"),
 ]
 
+
+# SWGDRUG IR Library v3.1 (15 May 2024): FTIR-ATR spectra of structurally
+# confirmed reference materials (Nicolet iS10), https://www.swgdrug.org/ir.htm.
+# (id, name, role, SWGDRUG number, SMILES). Not redistributed: downloaded at
+# build time from swgdrug.org like the NIST spectra.
+SWGDRUG_NEW = [
+    ('ibuprofen', 'Ibuprofen', 'API', 347,
+     'CC(C)CC1=CC=C(C=C1)C(C)C(=O)O'),
+    ('naproxen', 'Naproxen', 'API', 368,
+     'C[C@@H](C1=CC2=C(C=C1)C=C(C=C2)OC)C(=O)O'),
+    ('diclofenac_sodium', 'Diclofenac sodium', 'API', 478,
+     'C1=CC=C(C(=C1)CC(=O)[O-])NC2=C(C=CC=C2Cl)Cl.[Na+]'),
+    ('diphenhydramine_hcl', 'Diphenhydramine HCl', 'API', 353,
+     'CN(C)CCOC(C1=CC=CC=C1)C2=CC=CC=C2.Cl'),
+    ('quinine_hcl', 'Quinine HCl dihydrate', 'API', 355,
+     'COC1=CC2=C(C=CN=C2C=C1)[C@H]([C@@H]3C[C@@H]4CCN3C[C@@H]4C=C)O.Cl'),
+    ('levamisole_hcl', 'Levamisole HCl', 'API', 358,
+     'C1CSC2=N[C@H](CN21)C3=CC=CC=C3.Cl'),
+    ('sildenafil_citrate', 'Sildenafil citrate', 'API', 363,
+     'CCCC1=NN(C2=C1N=C(NC2=O)C3=C(C=CC(=C3)S(=O)(=O)N4CCN(CC4)C)OCC)C.C(C(=O)O)C(CC(=O)O)(C(=O)O)O'),
+    ('aminopyrine', 'Aminopyrine (Aminophenazone)', 'API', 370,
+     'CC1=C(C(=O)N(N1C)C2=CC=CC=C2)N(C)C'),
+    ('hydroxyzine_hcl', 'Hydroxyzine dihydrochloride', 'API', 372,
+     'C1CN(CCN1CCOCCO)C(C2=CC=CC=C2)C3=CC=C(C=C3)Cl.Cl.Cl'),
+    ('diltiazem_hcl', 'Diltiazem HCl', 'API', 373,
+     'CC(=O)O[C@@H]1[C@@H](SC2=CC=CC=C2N(C1=O)CCN(C)C)C3=CC=C(C=C3)OC.Cl'),
+    ('procaine_hcl', 'Procaine HCl', 'API', 374,
+     'CCN(CC)CCOC(=O)C1=CC=C(C=C1)N.Cl'),
+    ('lidocaine_hcl', 'Lidocaine HCl monohydrate', 'API', 375,
+     'CCN(CC)CC(=O)NC1=C(C=CC=C1C)C.Cl'),
+    ('lidocaine', 'Lidocaine (base)', 'API', 508,
+     'CCN(CC)CC(=O)NC1=C(C=CC=C1C)C'),
+    ('tetracaine_hcl', 'Tetracaine HCl', 'API', 376,
+     'CCCCNC1=CC=C(C=C1)C(=O)OCCN(C)C.Cl'),
+    ('promethazine_hcl', 'Promethazine HCl', 'API', 377,
+     'CC(CN1C2=CC=CC=C2SC3=CC=CC=C31)N(C)C.Cl'),
+    ('chlorpheniramine_maleate', 'Chlorpheniramine maleate ((S)-isomer)', 'API', 381,
+     'CN(C)CC[C@@H](C1=CC=C(C=C1)Cl)C2=CC=CC=N2.C(=C\\C(=O)O)\\C(=O)O'),
+    ('tadalafil', 'Tadalafil', 'API', 384,
+     'CN1CC(=O)N2[C@@H](C1=O)CC3=C([C@H]2C4=CC5=C(C=C4)OCO5)NC6=CC=CC=C36'),
+    ('carbamazepine', 'Carbamazepine', 'API', 386,
+     'C1=CC=C2C(=C1)C=CC3=CC=CC=C3N2C(=O)N'),
+    ('dextromethorphan_hbr', 'Dextromethorphan HBr', 'API', 404,
+     'CN1CC[C@@]23CCCC[C@@H]2[C@@H]1CC4=C3C=C(C=C4)OC.Br'),
+    ('metamizole', 'Metamizole (Dipyrone)', 'API', 415,
+     'CC1=C(C(=O)N(N1C)C2=CC=CC=C2)N(C)CS(=O)(=O)[O-].[Na+]'),
+    ('antipyrine', 'Antipyrine (Phenazone)', 'API', 452,
+     'CC1=CC(=O)N(N1C)C2=CC=CC=C2'),
+    ('theophylline', 'Theophylline', 'API', 512,
+     'CN1C2=C(C(=O)N(C1=O)C)NC=N2'),
+    ('codeine_phosphate', 'Codeine phosphate hemihydrate', 'API', 649,
+     'CN1CC[C@]23[C@@H]4[C@H]1CC5=C2C(=C(C=C5)OC)O[C@H]3[C@H](C=C4)O.OP(=O)(O)O'),
+    ('morphine_sulfate', 'Morphine sulfate pentahydrate', 'API', 618,
+     'CN1CC[C@]23[C@@H]4[C@H]1CC5=C2C(=C(C=C5)O)O[C@H]3[C@H](C=C4)O.CN1CC[C@]23[C@@H]4[C@H]1CC5=C2C(=C(C=C5)O)O[C@H]3[C@H](C=C4)O.OS(=O)(=O)O'),
+    ('tramadol_hcl', 'Tramadol HCl', 'API', 213,
+     'CN(C)C[C@H]1CCCC[C@@]1(C2=CC(=CC=C2)OC)O.Cl'),
+    ('ketamine_hcl', 'Ketamine HCl', 'API', 433,
+     'CNC1(CCCCC1=O)C2=CC=CC=C2Cl.Cl'),
+    ('alprazolam', 'Alprazolam', 'API', 440,
+     'CC1=NN=C2N1C3=C(C=C(C=C3)Cl)C(=NC2)C4=CC=CC=C4'),
+    ('clonazepam', 'Clonazepam', 'API', 446,
+     'C1C(=O)NC2=C(C=C(C=C2)[N+](=O)[O-])C(=N1)C3=CC=CC=C3Cl'),
+    ('lorazepam', 'Lorazepam', 'API', 541,
+     'C1=CC=C(C(=C1)C2=NC(C(=O)NC3=C2C=C(C=C3)Cl)O)Cl'),
+    ('methadone_hcl', 'Methadone HCl', 'API', 448,
+     'CCC(=O)C(CC(C)N(C)C)(C1=CC=CC=C1)C2=CC=CC=C2.Cl'),
+    ('pseudoephedrine_hcl', 'Pseudoephedrine HCl', 'API', 490,
+     'C[C@@H]([C@H](C1=CC=CC=C1)O)NC.Cl'),
+    ('ephedrine_hcl', 'Ephedrine HCl', 'API', 502,
+     'C[C@@H]([C@@H](C1=CC=CC=C1)O)NC.Cl'),
+    ('inositol', 'myo-Inositol', 'Excipient (diluent)', 367,
+     'C1(C(C(C(C(C1O)O)O)O)O)O'),
+    ('dextrose', 'Dextrose (anhydrous glucose)', 'Excipient (diluent/sweetener)', 457,
+     'C([C@@H]1[C@H]([C@@H]([C@H](C(O1)O)O)O)O)O'),
+    ('fumaric_acid', 'Fumaric acid', 'Excipient (acidifier)', 464,
+     'C(=C/C(=O)O)\\C(=O)O'),
+]
+# Second spectra (ATR) of compounds already in the library: (compound id, number).
+# A compound is scored by whichever of its spectra matches the sample best.
+SWGDRUG_SAME = [
+    ('paracetamol', 354), ('aspirin', 345), ('salicylic_acid', 389), ('caffeine', 357), ('nicotinamide', 348), ('benzocaine', 350),
+    ('phenacetin', 352), ('guaifenesin', 382), ('diazepam', 751), ('phenobarbital', 822), ('mannitol', 366),
+    ('lactose', 388), ('sucrose', 390), ('citric_acid', 458), ('talc', 463), ('benzoic_acid', 466),
+]
+
 # Other solid-state spectra of library compounds, from other laboratories or
 # methods. Never put in the library: used only to validate identification
 # on independent real spectra (validation/validate_identification.py).
@@ -162,20 +248,63 @@ def fetch_cached(cid: str, idx: int) -> str:
     return text
 
 
+SWGDRUG_ZIP = "https://www.swgdrug.org/IR/JCAMP_051524.zip"
+SWGDRUG_PAGE = "https://www.swgdrug.org/ir.htm"
+
+
+def swgdrug_spectra(numbers: set[int]) -> dict[int, str]:
+    """JCAMP text of the requested SWGDRUG spectra, by library number. The
+    8 MB zip is downloaded once and kept in data/raw/; only text members whose
+    names start with "#<number> - " are read."""
+    import io
+    import re
+    import zipfile
+    RAW.mkdir(parents=True, exist_ok=True)
+    z = RAW / "swgdrug_JCAMP_051524.zip"
+    if not z.exists() or z.stat().st_size < 1_000_000:
+        import urllib.request
+        req = urllib.request.Request(SWGDRUG_ZIP, headers={"User-Agent": "IRQuant-library-builder"})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            data = r.read()
+        zipfile.ZipFile(io.BytesIO(data)).testzip()
+        z.write_bytes(data)
+    out = {}
+    with zipfile.ZipFile(z) as zf:
+        for info in zf.infolist():
+            m = re.match(r"#(\d+) - .*\.jdx$", Path(info.filename).name, re.I)
+            if m and int(m.group(1)) in numbers and info.file_size < 2_000_000:
+                out[int(m.group(1))] = zf.read(info).decode("latin-1")
+    missing = numbers - set(out)
+    if missing:
+        raise RuntimeError(f"SWGDRUG zip lacks spectra {sorted(missing)}")
+    return out
+
+
+def library_ids() -> set[str]:
+    """Every spectrum id the library should contain (used by the app to see
+    whether the stored library is out of date)."""
+    return ({e[0] for e in ENTRIES} | {e[0] for e in SWGDRUG_NEW}
+            | {f"{c}_atr" for c, _ in SWGDRUG_SAME})
+
+
+def _save(key: str, x: np.ndarray, a: np.ndarray) -> np.ndarray:
+    keep = (x >= 600) & (x <= 4000)
+    np.savetxt(OUT / f"{key}.csv", np.column_stack([x[keep], a[keep]]), delimiter=",",
+               header="wavenumber_cm-1,absorbance", comments="", fmt="%.6g")
+    return x[keep]
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     meta = []
     for key, name, role, cid, idx, smiles in ENTRIES:
         text = fetch_cached(cid, idx)
         spec = parse_jcamp_text(text)
-        x, a = spec.x, spec.absorbance
-        keep = (x >= 600) & (x <= 4000)
-        x, a = x[keep], a[keep]
-        np.savetxt(OUT / f"{key}.csv", np.column_stack([x, a]), delimiter=",",
-                   header="wavenumber_cm-1,absorbance", comments="", fmt="%.5f")
+        x = _save(key, spec.x, spec.absorbance)
         h = spec.header
         meta.append({
-            "id": key, "name": name, "role": role, "smiles": smiles,
+            "id": key, "compound": key, "technique": "transmission", "name": name,
+            "role": role, "smiles": smiles,
             "formula_text": FORMULA_TEXT.get(key) or h.get("MOLFORM", ""),
             "cas": h.get("CAS REGISTRY NO", ""),
             "state": h.get("STATE", ""),
@@ -187,6 +316,29 @@ def main() -> None:
             "n_points": int(len(x)),
         })
         print(f"{key:18s} {len(x):5d} pts  {h.get('STATE','')[:40]:40s} {h.get('YUNITS','')}")
+    # ---- SWGDRUG FTIR-ATR spectra
+    by_id = {m["id"]: m for m in meta}
+    texts = swgdrug_spectra({e[3] for e in SWGDRUG_NEW} | {n for _, n in SWGDRUG_SAME})
+    jobs = [(k, k, n, r, num, smi) for k, n, r, num, smi in SWGDRUG_NEW] + \
+           [(f"{c}_atr", c, by_id[c]["name"], by_id[c]["role"], num, by_id[c]["smiles"])
+            for c, num in SWGDRUG_SAME]
+    for key, compound, name, role, num, smiles in jobs:
+        spec = parse_jcamp_text(texts[num])
+        x = _save(key, spec.x, spec.absorbance)
+        h = spec.header
+        meta.append({
+            "id": key, "compound": compound, "technique": "ATR", "name": name,
+            "role": role, "smiles": smiles,
+            "formula_text": FORMULA_TEXT.get(compound, ""),
+            "cas": "", "state": "solid (FTIR-ATR, " + h.get("SPECTROMETER/DATA SYSTEM", "") + ")",
+            "original_y_units": h.get("YUNITS", ""),
+            "origin": f"SWGDRUG IR Library v3.1, no. {num}: {h.get('TITLE', '')}",
+            "owner": "SWGDRUG (all rights reserved; downloaded from swgdrug.org, not redistributed)",
+            "source": "SWGDRUG Infrared Library (FTIR-ATR), version 3.1, 15 May 2024",
+            "url": SWGDRUG_PAGE,
+            "n_points": int(len(x)),
+        })
+        print(f"{key:24s} {len(x):5d} pts  SWGDRUG #{num} ATR")
     (OUT / "library.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(f"wrote {len(meta)} spectra to {OUT}")
 

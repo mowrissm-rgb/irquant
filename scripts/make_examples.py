@@ -3,9 +3,9 @@
 * Simulated tablets: library spectra mixed by known mass fractions, written
   as an FTIR-style %T CSV, plus one rendered as a graph picture. They check
   the software and arithmetic (the answer is known), not real tablets.
-* paracetamol_PNNL_independent.jdx: a real paracetamol spectrum from a
-  different laboratory and method (PNNL diffuse reflectance, public domain)
-  than the library's paracetamol (Coblentz Nujol mull) - an independent test.
+* hydrochlorothiazide_other_lab_KBr.jdx: a real hydrochlorothiazide KBr-disc
+  spectrum from a different laboratory than the library's (NIST Coblentz,
+  index 3; not part of the library) - an independent test.
 """
 from __future__ import annotations
 
@@ -53,8 +53,11 @@ def main() -> None:
             fig.savefig(OUT / "simulated_tablet_graph.png", dpi=110, bbox_inches="tight")
             plt.close(fig)
     from build_library import fetch_cached   # same retry/back-off and cache
-    text = fetch_cached("C103902", 2)
-    (OUT / "paracetamol_PNNL_independent.jdx").write_text(text, encoding="latin-1")
+    text = fetch_cached("C58935", 3)
+    (OUT / "hydrochlorothiazide_other_lab_KBr.jdx").write_text(text, encoding="latin-1")
+    old = OUT / "paracetamol_PNNL_independent.jdx"     # earlier example, replaced
+    if old.exists():
+        old.unlink()
     print("examples written to", OUT)
 
 

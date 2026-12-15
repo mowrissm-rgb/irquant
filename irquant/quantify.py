@@ -67,7 +67,16 @@ def library_match(sample_norm: np.ndarray, refs: tuple[Reference, ...]) -> list[
         h["hqi"] = 100.0 * max(h["r"], 0.0) ** 2     # hit-quality index, 0-100
     # Distorted diffuse-reflectance references are less trusted: when a good
     # transmission/ATR reference scores nearly as well, it is ranked first.
-    return sorted(hits, key=lambda h: -(h["r"] - (LOW_QUALITY_PENALTY if h["ref"].low_quality else 0)))
+    def key(h):
+        return h["r"] - (LOW_QUALITY_PENALTY if h["ref"].low_quality else 0)
+    # One line per compound: the compound is represented by whichever of its
+    # spectra (e.g. NIST KBr or SWGDRUG ATR) matches the sample best.
+    best: dict[str, dict] = {}
+    for h in hits:
+        c = h["ref"].compound
+        if c not in best or key(h) > key(best[c]):
+            best[c] = h
+    return sorted(best.values(), key=lambda h: -key(h))
 
 
 @dataclass
@@ -84,7 +93,16 @@ class CLSResult:
     dropped: list
 
 
+def _by_compound(active: list, values: np.ndarray) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for r, v in zip(active, values):
+        out[r.compound] = out.get(r.compound, 0.0) + float(v)
+    return out
+
+
 def cls_unmix(sample_norm: np.ndarray, refs: tuple[Reference, ...]) -> CLSResult:
+    """NNLS unmixing. A compound may have several reference spectra (NIST KBr,
+    SWGDRUG ATR); all enter the fit and their shares are added per compound."""
     active = list(refs)
     dropped = []
     y = sample_norm[MASK]
@@ -92,34 +110,48 @@ def cls_unmix(sample_norm: np.ndarray, refs: tuple[Reference, ...]) -> CLSResult
         X = np.column_stack([r.prep["norm"][MASK] for r in active])
         c, _ = nnls(X, y)
         total = c.sum()
-        frac = c / total if total > 0 else c
-        weak = [i for i, f in enumerate(frac) if f < MIN_FRACTION]
-        if not weak or len(active) == 1:
+        share = _by_compound(active, c / total if total > 0 else c)
+        weak = {k for k, f in share.items() if f < MIN_FRACTION}
+        if not weak or len(share) == 1:
             break
-        dropped += [active[i] for i in weak]
-        active = [r for i, r in enumerate(active) if i not in weak]
+        dropped += [r for r in active if r.compound in weak]
+        active = [r for r in active if r.compound not in weak]
     X = np.column_stack([r.prep["norm"][MASK] for r in active])
     c, _ = nnls(X, y)
+    keep = c > 0
+    if keep.any() and not keep.all():           # spectra NNLS set to zero
+        active = [r for r, k in zip(active, keep) if k]
+        X, c = X[:, keep], c[keep]
     fit_m = X @ c
     res = y - fit_m
     n, p = X.shape
     sigma2 = float(res @ res) / max(n - p, 1)
     try:
-        cov = sigma2 * np.linalg.inv(X.T @ X)
-        se = np.sqrt(np.clip(np.diag(cov), 0, None))
+        cov = sigma2 * np.linalg.pinv(X.T @ X)
+        se_spec = np.sqrt(np.clip(np.diag(cov), 0, None))
     except np.linalg.LinAlgError:
         cov = np.zeros((p, p))
-        se = np.full(p, np.nan)
+        se_spec = np.full(p, np.nan)
     total = c.sum()
-    frac = 100.0 * c / total
     # propagate to fractions: d(f_i)/d(c_j) = (delta_ij*S - c_i)/S^2
     J = (np.eye(p) * total - c[:, None]) / total ** 2
-    frac_se = 100.0 * np.sqrt(np.clip(np.diag(J @ cov @ J.T), 0, None))
+    cov_f = J @ cov @ J.T
+    # aggregate spectra -> compounds
+    names = list(dict.fromkeys(r.compound for r in active))
+    G = np.array([[1.0 if r.compound == k else 0.0 for r in active] for k in names])
+    coef = G @ c
+    frac = 100.0 * coef / total
+    frac_se = 100.0 * np.sqrt(np.clip(np.diag(G @ cov_f @ G.T), 0, None))
+    se = np.sqrt(np.clip(np.diag(G @ cov @ G.T), 0, None)) if np.isfinite(se_spec).all() \
+        else np.full(len(names), np.nan)
+    # each compound is shown by its spectrum with the largest coefficient
+    rep = [max((i for i, r in enumerate(active) if r.compound == k), key=lambda i: c[i])
+           for k in names]
     ss_tot = float(((y - y.mean()) ** 2).sum())
     r2 = 1.0 - float(res @ res) / ss_tot if ss_tot > 0 else 0.0
     fitted = np.column_stack([r.prep["norm"] for r in active]) @ c
     order = np.argsort(-frac)
-    return CLSResult(refs=[active[i] for i in order], coef=c[order], se=se[order],
+    return CLSResult(refs=[active[rep[i]] for i in order], coef=coef[order], se=se[order],
                      fractions=frac[order], fraction_se=frac_se[order],
                      fitted=fitted, residual=sample_norm - fitted, r2=r2,
                      rmse=float(np.sqrt((res ** 2).mean())), dropped=dropped)

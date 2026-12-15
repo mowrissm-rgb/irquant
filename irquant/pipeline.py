@@ -8,7 +8,7 @@ import numpy as np
 from . import hooke
 from .io import Spectrum
 from .library import Reference, load_library
-from .preprocess import GRID, prepare
+from .preprocess import GRID, atr_correct, prepare
 from .quantify import CLSResult, band_area, cls_unmix, library_match, marker_band
 
 
@@ -27,6 +27,8 @@ class Analysis:
     verdict: str = "identified"       # identified | possible | none
     quantified: bool = True
     main_hqi: float = 0.0
+    atr_corrected: bool = False       # sample matched in ATR-corrected form
+    alternatives: list = field(default_factory=list)   # near-equal rival compounds
 
 
 # Decision rules (reported in every report):
@@ -37,24 +39,34 @@ class Analysis:
 #               and no percentage are reported
 #   a percentage is reported only when the verdict is not "none" and R^2 >= 0.95
 #   diffuse-reflectance references can give at most "possible"
+#   a rival compound within 5 HQI points also limits the verdict to "possible"
 HQI_ID, HQI_POSSIBLE = 70.0, 40.0
 R2_ID, R2_POSSIBLE, R2_SUPPORT = 0.95, 0.80, 0.90
 # A percentage needs the library to explain the spectrum almost fully: a pure
 # compound measured in another laboratory fits only to R^2 ~ 0.90 and would
 # otherwise be given a misleading purity (e.g. 80 % for pure benzocaine).
 R2_QUANT = 0.95
+AMBIGUITY_HQI = 5.0   # a rival within 5 HQI points makes the identity uncertain
 
 
 def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> Analysis:
     refs = refs or load_library()
+    # The sample may be a transmission (KBr, mull) or an ATR spectrum; the app
+    # cannot know. It is matched both as recorded and ATR-corrected, and the
+    # form that matches the library better is used from here on.
     prep = prepare(spectrum.x, spectrum.absorbance)
+    hits = library_match(prep["norm"], refs)
+    prep_atr = prepare(spectrum.x, atr_correct(spectrum.x, spectrum.absorbance))
+    hits_atr = library_match(prep_atr["norm"], refs)
+    atr_used = hits_atr[0]["r"] > hits[0]["r"] + 0.01
+    if atr_used:
+        prep, hits = prep_atr, hits_atr
     warnings = []
     if prep["coverage"] < 0.85:
         warnings.append(
             f"The spectrum covers only {100*prep['coverage']:.0f} % of the analysed "
             "range (700-1850 and 2700-3700 cm-1); missing parts were interpolated.")
 
-    hits = library_match(prep["norm"], refs)
     # Composition: unmixing over the whole library (Beer-Lambert additivity).
     cls = cls_unmix(prep["norm"], refs)
 
@@ -62,14 +74,14 @@ def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> An
     top = hits[0]["ref"]
     main = top
     if not top.is_api:
-        share = dict(zip((r.id for r in cls.refs), cls.fractions))
+        share = dict(zip((r.compound for r in cls.refs), cls.fractions))
         apis = [h for h in hits
-                if h["ref"].is_api and share.get(h["ref"].id, 0) >= 10
-                and h["hqi"] >= HQI_POSSIBLE and h["hqi"] >= 0.75 * hits[0]["hqi"]]
+                if h["ref"].is_api and share.get(h["ref"].compound, 0) >= 25
+                and h["hqi"] >= HQI_POSSIBLE and h["hqi"] >= 0.9 * hits[0]["hqi"]]
         if apis:
             main = apis[0]["ref"]          # a tablet: report its drug, not the diluent
-    main_hqi = next(h["hqi"] for h in hits if h["ref"].id == main.id)
-    if main.id not in [r.id for r in cls.refs]:
+    main_hqi = next(h["hqi"] for h in hits if h["ref"].compound == main.compound)
+    if main.compound not in [r.compound for r in cls.refs]:
         # the matched compound must be part of the composition it is reported in
         cls = cls_unmix(prep["norm"], (main,) + tuple(cls.refs))
     apis = [r for r in cls.refs if r.is_api]
@@ -86,6 +98,22 @@ def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> An
             f"The {main.name} reference is a diffuse-reflectance spectrum (the only solid "
             "spectrum NIST has); its bands are distorted compared with KBr / ATR spectra, "
             "so it can suggest but not confirm the identity.")
+    # Near-twins (barbital / phenobarbital, citric / tartaric acid, mannitol /
+    # sorbitol ...) can score almost equally, above all from a traced picture.
+    # Then the identity is not certain: say so instead of picking one.
+    alternatives = [h["ref"] for h in hits[:5]
+                    if h["ref"].compound != main.compound
+                    and h["hqi"] >= main_hqi - AMBIGUITY_HQI and h["hqi"] >= HQI_POSSIBLE]
+    if alternatives and verdict != "none":
+        if verdict == "identified":
+            verdict = "possible"
+        others = ", ".join(f"{a.name} (HQI {next(h['hqi'] for h in hits if h['ref'] is a):.1f})"
+                           for a in alternatives)
+        warnings.append(
+            f"Could also be: {others}. Its spectrum is too similar to {main.name} "
+            f"(HQI {main_hqi:.1f}) to tell them apart from this sample; compare the "
+            "fingerprint bands with both references, or measure the pure compounds "
+            "on the same instrument.")
     quantified = verdict != "none" and r2 >= R2_QUANT
 
     if verdict == "none":
@@ -121,7 +149,7 @@ def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> An
     if verdict != "none":
         smiles = []
         for r in cls.refs:
-            s = r.smiles or hooke.PROXY_SMILES.get(r.id)
+            s = r.smiles or hooke.PROXY_SMILES.get(r.compound)
             if s:
                 smiles.append(s)
         allowed = hooke.allowed_groups(smiles)
@@ -129,7 +157,7 @@ def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> An
 
     marker = ms = mr = None
     if main.is_api and quantified:
-        others = [r for r in cls.refs if r.id != main.id]
+        others = [r for r in cls.refs if r.compound != main.compound]
         marker = marker_band(main, others)
         ms = band_area(prep["norm"], marker["lo"], marker["hi"])
         mr = band_area(main.prep["norm"], marker["lo"], marker["hi"])
@@ -137,7 +165,8 @@ def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> An
     return Analysis(spectrum=spectrum, prep=prep, hits=hits, cls=cls, main=main,
                     peaks=peaks, marker=marker, marker_sample_area=ms,
                     marker_ref_area=mr, warnings=warnings, verdict=verdict,
-                    quantified=quantified, main_hqi=main_hqi)
+                    quantified=quantified, main_hqi=main_hqi, atr_corrected=atr_used,
+                    alternatives=alternatives)
 
 
 def simulate_mixture(components: dict[str, float], noise: float = 0.002,

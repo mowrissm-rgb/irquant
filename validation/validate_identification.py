@@ -65,43 +65,77 @@ def paper_picture(x: np.ndarray, pct_t: np.ndarray) -> bytes:
     return buf.getvalue()
 
 
-def evaluate(verbose: bool = True) -> dict:
-    rows = []
+def _samples():
+    """(true compound, label, group, spectrum, library spectrum id to leave out,
+    NIST picture key or None)."""
+    from build_library import ENTRIES, SWGDRUG_SAME, swgdrug_spectra
+    out = []
+    # 1) extra NIST spectra, never in the library
     for true_id, items in VALIDATION.items():
         for cid, idx in items:
             spec = parse_jcamp_text(fetch_cached(cid, idx), f"{cid}_{idx}")
-            state = spec.header.get("STATE", "")[:28]
             group = "reflectance" if spec.y_kind == "reflectance" else "transmission"
-            pct = 100 * 10 ** (-np.clip(spec.absorbance, 0, 4))
-            inputs = {"data": spec}
-            for mode, maker in (("nist", lambda: nist_picture(cid, idx)),
-                                ("paper", lambda: paper_picture(spec.x, pct))):
-                try:
-                    inputs[mode] = digitize_image(maker(), f"{mode}.png")
-                except Exception as e:  # noqa: BLE001
-                    inputs[mode] = e
-            for mode, s in inputs.items():
-                if isinstance(s, Exception):
-                    rows.append((true_id, cid, idx, state, mode, None, 0, "error", str(s)[:40], group))
-                    continue
-                an = analyse(s)
-                ranked = [h["ref"].id for h in an.hits]
-                rank = ranked.index(true_id) + 1 if true_id in ranked else 99
-                called = an.main.id if an.verdict != "none" else "none"
-                rows.append((true_id, cid, idx, state, mode, rank, an.hits[0]["hqi"],
-                             an.verdict, called, group))
+            out.append((true_id, f"{cid}_{idx}", group, spec, None, (cid, idx)))
+    # 2) cross-technique leave-one-out: compounds with a NIST spectrum and a
+    #    SWGDRUG ATR spectrum. Each one is the unknown while the library keeps
+    #    only the other technique's spectrum of that compound.
+    nist = {e[0]: (e[3], e[4]) for e in ENTRIES}
+    texts = swgdrug_spectra({n for _, n in SWGDRUG_SAME})
+    for comp, num in SWGDRUG_SAME:
+        atr = parse_jcamp_text(texts[num], f"SWGDRUG #{num}")
+        out.append((comp, f"SWG#{num}", "ATR vs NIST", atr, f"{comp}_atr", None))
+        cid, idx = nist[comp]
+        spec = parse_jcamp_text(fetch_cached(cid, idx), f"{cid}_{idx}")
+        if spec.y_kind != "reflectance":
+            out.append((comp, f"{cid}_{idx}", "NIST vs ATR", spec, comp, (cid, idx)))
+    return out
+
+
+def evaluate(verbose: bool = True) -> dict:
+    from irquant.library import load_library
+    lib = load_library()
+    rows = []
+    for true_id, label, group, spec, leave_out, pic in _samples():
+        refs = tuple(r for r in lib if r.id != leave_out)
+        state = spec.header.get("STATE", spec.header.get("SPECTROMETER/DATA SYSTEM", ""))[:28]
+        y = np.clip(spec.absorbance / max(spec.absorbance.max(), 1e-9) * 1.2, 0, 4)
+        pct = 100 * 10 ** (-y)
+        inputs = {"data": spec}
+        makers = [("paper", lambda: paper_picture(spec.x, pct))]
+        if pic:
+            makers.insert(0, ("nist", lambda: nist_picture(*pic)))
+        for mode, maker in makers:
+            try:
+                inputs[mode] = digitize_image(maker(), f"{mode}.png")
+            except Exception as e:  # noqa: BLE001
+                inputs[mode] = e
+        for mode, s in inputs.items():
+            if isinstance(s, Exception):
+                rows.append((true_id, label, "", state, mode, None, 0, "error", str(s)[:40], group))
+                continue
+            an = analyse(s, refs=refs)
+            ranked = [h["ref"].compound for h in an.hits]
+            rank = ranked.index(true_id) + 1 if true_id in ranked else 99
+            called = an.main.compound if an.verdict != "none" else "none"
+            rows.append((true_id, label, "", state, mode, rank, an.hits[0]["hqi"],
+                         an.verdict, called, group))
     if verbose:
         print(f"{'compound':20s} {'spectrum':12s} {'state':28s} {'mode':5s} rank  top-HQI  verdict     called")
         for r in rows:
-            print(f"{r[0]:20s} {r[1]+'_'+str(r[2]):12s} {r[3]:28s} {r[4]:5s} {str(r[5]):4s}  "
+            print(f"{r[0]:20s} {r[1]:12s} {r[3]:28s} {r[4]:5s} {str(r[5]):4s}  "
                   f"{r[6]:6.1f}  {r[7]:10s}  {r[8]}")
     summary = {}
-    for group in ("transmission", "reflectance", "all"):
-        print(f"--- {group} samples" + (" (KBr / mull, like a college FTIR)" if group == "transmission"
-                                       else " (PNNL diffuse reflectance)" if group == "reflectance" else ""))
+    labels = {"transmission": " (other NIST KBr / mull spectra)",
+              "ATR vs NIST": " (SWGDRUG ATR unknown, NIST reference only)",
+              "NIST vs ATR": " (NIST KBr / mull unknown, SWGDRUG ATR reference only)",
+              "reflectance": " (PNNL diffuse reflectance)", "all": ""}
+    for group in ("transmission", "ATR vs NIST", "NIST vs ATR", "reflectance", "all"):
+        print(f"--- {group} samples{labels[group]}")
         for mode in ("data", "nist", "paper"):
             rs = [r for r in rows if r[4] == mode and group in ("all", r[9])]
             n = len(rs)
+            if not n:
+                continue
             top1 = sum(r[5] == 1 for r in rs)
             top3 = sum(r[5] is not None and r[5] <= 3 for r in rs)
             correct_call = sum(r[8] == r[0] for r in rs)

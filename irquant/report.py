@@ -123,9 +123,9 @@ def build(an: Analysis) -> list[dict]:
 
     # ---------------- result first, like the final line of a lab record
     api_rows = [(r, f, e) for r, f, e in zip(c.refs, c.fractions, c.fraction_se)]
-    main_f = next(f for r, f, _ in api_rows if r.id == main.id)
-    main_e = next(e for r, _, e in api_rows if r.id == main.id)
-    rest = [(r, f) for r, f, _ in api_rows if r.id != main.id]
+    main_f = next(f for r, f, _ in api_rows if r.compound == main.compound)
+    main_e = next(e for r, _, e in api_rows if r.compound == main.compound)
+    rest = [(r, f) for r, f, _ in api_rows if r.compound != main.compound]
     rest_txt = ", ".join(f"{r.name} {f:.1f} %" for r, f in rest)
     pm = "< 0.1" if main_e < 0.1 else f"{main_e:.1f}"
     res = f"**{main.name}: {main_f:.1f} % ± {pm} %** of the sample (w/w, semi-quantitative)"
@@ -133,11 +133,12 @@ def build(an: Analysis) -> list[dict]:
         res += f"<br>Other components: {100 - main_f:.1f} %  ({rest_txt})"
     summary = {
         "main": main.name, "pct": main_f, "pm": pm, "role": main.role,
-        "hqi": next(h["hqi"] for h in an.hits if h["ref"].id == main.id),
+        "hqi": next(h["hqi"] for h in an.hits if h["ref"].compound == main.compound),
         "r2": c.r2,
         "components": [(r.name, r.role, f) for r, f, _ in api_rows],
         "reliable": c.r2 >= R2_QUANT,
         "verdict": an.verdict,
+        "alternatives": [r.name for r in an.alternatives],
         "quantified": an.quantified,
         "closest": [(h["ref"].name, h["hqi"]) for h in an.hits[:3]],
         "groups": sorted({g.label for p in an.peaks for g in p["groups"]}),
@@ -183,6 +184,16 @@ def build(an: Analysis) -> list[dict]:
         "the rubber-band method (lower convex hull, as in instrument software); spectrum divided "
         "by its integrated area so that samples of different thickness or concentration can be "
         f"compared. Not used for matching and unmixing: {EXCLUDED_TEXT}."))
+    if an.atr_corrected:
+        blocks.append(B("calc", [
+            "The spectrum matched the library better after the ATR correction, so it was",
+            "treated as an ATR spectrum. In ATR the depth of penetration of the infrared",
+            "beam is proportional to the wavelength (1/ν̄), so low-wavenumber bands look",
+            "too strong; multiplying by ν̄ restores transmission-like band ratios:",
+            "  A_corrected(ν̄) = A_ATR(ν̄) × ν̄ / 1000 cm⁻¹",
+            "  e.g. at 1000 cm⁻¹ the factor is 1.000; at 3000 cm⁻¹ it is 3.000",
+            "Band positions do not change. Library ATR spectra are compared in the same form."],
+            title="ATR correction (applied)"))
 
     # ---------------- 2. identification
     blocks.append(B("h2", "2. Identification of the compound (library match)"))
@@ -226,7 +237,7 @@ def build(an: Analysis) -> list[dict]:
         word = "Identified" if an.verdict == "identified" else "Possible match (verify)"
         blocks.append(B("key", f"{word}: **{main.name}** ({main.role}), "
                         f"HQI {summary['hqi']:.1f}"
-                        + (f"; with {', '.join(r.name for r in c.refs if r.id != main.id)}"
+                        + (f"; with {', '.join(r.name for r in c.refs if r.compound != main.compound)}"
                            if len(c.refs) > 1 else "")))
     for r in (c.refs if an.verdict != "none" else []):
         if r.smiles:
@@ -357,6 +368,10 @@ def _tail_blocks(blocks, an):
     blocks.append(B("note", [
         f"{r.name}: {r.meta['source']}; {r.meta['origin'] or r.meta['owner']}; state: "
         f"{r.meta['state']}. {r.meta['url']}" for r in srcs]))
+    if any(r.is_atr for r in srcs):
+        blocks.append(B("text", "SWGDRUG spectra: Scientific Working Group for the Analysis "
+                        "of Seized Drugs, IR Library v3.1 (FTIR-ATR), https://www.swgdrug.org/ir.htm. "
+                        "Downloaded from swgdrug.org when the app starts; not redistributed."))
 
 
 # ---------------------------------------------------------------- result card
@@ -393,6 +408,10 @@ def card_html(d: dict) -> str:
                 f'peaks:</b> {groups}</div>'
                 '<div class="warn">Quantity cannot be estimated without a reference spectrum of '
                 'this compound. Add its spectrum to the library (see README).</div></div>')
+    alt = ""
+    if d.get("alternatives"):
+        alt = ('<div class="warn">Could also be: <b>' + html.escape(", ".join(d["alternatives"]))
+               + '</b> (spectra too similar to tell apart from this sample)</div>')
     if not d.get("quantified", True):
         return ('<div class="irq-card"><div class="lbl">Main result · identification</div>'
                 f'<div class="name">{html.escape(d["main"])}</div>'
@@ -402,7 +421,7 @@ def card_html(d: dict) -> str:
                 f'<div class="meta">Identification HQI {d["hqi"]:.1f} / 100 · library fit '
                 f'R² = {d["r2"]:.3f} (below {R2_QUANT:.2f})</div>'
                 '<div class="warn">The library does not explain this spectrum well enough to '
-                'give a percentage; see the warnings.</div></div>')
+                'give a percentage; see the warnings.</div>' + alt + '</div>')
     comps = d["components"]
     bar = "".join(f'<div style="width:{f:.2f}%;background:{_PALETTE[i % len(_PALETTE)]}" '
                   f'title="{html.escape(n)} {f:.1f} %"></div>' for i, (n, _, f) in enumerate(comps))
@@ -416,7 +435,7 @@ def card_html(d: dict) -> str:
             f'<div class="name">{html.escape(d["main"])}</div>'
             f'<div class="pct">{d["pct"]:.1f} % <small>± {d["pm"]} % w/w (semi-quantitative)</small></div>'
             f'<div class="meta">Identification HQI {d["hqi"]:.1f} / 100 · fit R² = {d["r2"]:.3f}</div>'
-            f'<div class="bar">{bar}</div><table>{rows}</table>{warn}</div>')
+            f'<div class="bar">{bar}</div><table>{rows}</table>{warn}{alt}</div>')
 
 
 def key_html(text: str) -> str:

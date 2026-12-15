@@ -63,6 +63,17 @@ def rubberband_baseline(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return np.interp(x, x[hull], y[hull])
 
 
+def atr_correct(x: np.ndarray, absorbance: np.ndarray) -> np.ndarray:
+    """Convert an ATR spectrum to transmission-like band ratios.
+
+    In ATR the evanescent wave penetrates d_p = lambda / (2 pi n1 sqrt(sin^2 theta
+    - (n2/n1)^2)) into the sample, so d_p is proportional to the wavelength,
+    i.e. to 1/wavenumber: low-wavenumber bands look too strong. Multiplying
+    by wavenumber / 1000 cm-1 removes that dependence (the simple "ATR
+    correction" of instrument software; band positions are unchanged)."""
+    return absorbance * (np.asarray(x, float) / 1000.0)
+
+
 def prepare(x: np.ndarray, absorbance: np.ndarray) -> dict:
     """Resample -> fill gaps -> baseline-correct -> area-normalise.
 
