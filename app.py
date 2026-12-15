@@ -18,12 +18,18 @@ st.set_page_config(page_title="IRQuant - IR quantitative estimation", page_icon=
                    layout="centered")
 
 
-@st.cache_resource(show_spinner="First start: downloading the 43-compound reference library from NIST (about 3 minutes, once)...")
+@st.cache_resource(show_spinner="First start: downloading the reference library from NIST (about 3 minutes, once)...")
 def ensure_data() -> bool:
     """The NIST spectra are not stored in the repo; fetch them once per server."""
+    import json
     import runpy
-    if not (ROOT / "data" / "library" / "library.json").exists():
-        runpy.run_path(str(ROOT / "scripts" / "build_library.py"), run_name="__main__")
+    script = str(ROOT / "scripts" / "build_library.py")
+    wanted = {e[0] for e in runpy.run_path(script, run_name="entries_only")["ENTRIES"]}
+    lib_json = ROOT / "data" / "library" / "library.json"
+    have = {m["id"] for m in json.loads(lib_json.read_text(encoding="utf-8"))} \
+        if lib_json.exists() else set()
+    if have != wanted:        # first start, or the compound list changed in the code
+        runpy.run_path(script, run_name="__main__")
     if not (EXAMPLES / "paracetamol_PNNL_independent.jdx").exists():
         try:   # examples are optional; never block the app on them
             runpy.run_path(str(ROOT / "scripts" / "make_examples.py"), run_name="__main__")
@@ -75,8 +81,12 @@ elif ex != "—":
 
 if data is None:
     lib = load_library()
-    st.info("Reference library (demo, from NIST Chemistry WebBook): "
-            + ", ".join(r.name for r in lib))
+    apis = [r.name.split(" (")[0] for r in lib if r.is_api]
+    excs = [r.name.split(" (")[0] for r in lib if not r.is_api]
+    st.info(f"**Reference library: {len(lib)} compounds** (demo, from the NIST Chemistry "
+            f"WebBook).  \n**Drugs ({len(apis)}):** " + ", ".join(apis)
+            + f"  \n**Excipients ({len(excs)}):** " + ", ".join(excs)
+            + "  \nA drug that is not listed is reported as \"not in the library\".")
     st.stop()
 
 try:
