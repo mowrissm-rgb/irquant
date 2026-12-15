@@ -1,0 +1,100 @@
+"""IRQuant - Streamlit front end."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import streamlit as st
+
+from irquant import io as irio
+from irquant import report
+from irquant.digitize import digitize_image
+from irquant.library import load_library
+from irquant.pipeline import analyse
+
+EXAMPLES = Path(__file__).parent / "examples"
+
+st.set_page_config(page_title="IRQuant - IR quantitative estimation", page_icon="🧪",
+                   layout="centered")
+st.title("IRQuant")
+st.markdown("**Identification and quantitative estimation of compounds from an IR spectrum.**")
+
+up = st.file_uploader(
+    "Upload the IR graph or CSV from the IR result",
+    type=["csv", "txt", "tsv", "dpt", "prn", "dat", "asc", "jdx", "dx", "jcamp",
+          "png", "jpg", "jpeg", "bmp", "tif", "tiff"])
+st.caption("Accepted: CSV/TXT exported by the FTIR software (wavenumber, %T or absorbance), "
+           "JCAMP-DX (.jdx/.dx), or a picture of the IR graph (PNG/JPG).")
+
+with st.expander("Options (only if the result looks wrong)"):
+    y_choice = st.selectbox("y-axis of the uploaded data",
+                            ["Detect automatically", "% Transmittance", "Transmittance (0-1)",
+                             "Absorbance"])
+    st.markdown("For graph pictures: axis values at the edges of the plot frame")
+    c1, c2, c3, c4 = st.columns(4)
+    x_left = c1.number_input("x at left", value=4000.0)
+    x_right = c2.number_input("x at right", value=400.0)
+    y_bottom = c3.number_input("%T at bottom", value=0.0)
+    y_top = c4.number_input("%T at top", value=100.0)
+
+examples = sorted(p.name for p in EXAMPLES.glob("*") if p.is_file() and p.suffix != ".md")
+ex = st.selectbox("No file? Try an example", ["—"] + examples)
+
+kind = {"% Transmittance": irio.PCT_T, "Transmittance (0-1)": irio.FRAC_T,
+        "Absorbance": irio.ABS}.get(y_choice)
+
+name = data = None
+if up is not None:
+    name, data = up.name, up.getvalue()
+elif ex != "—":
+    name, data = ex, (EXAMPLES / ex).read_bytes()
+
+if data is None:
+    lib = load_library()
+    st.info("Reference library (demo, from NIST Chemistry WebBook): "
+            + ", ".join(r.name for r in lib))
+    st.stop()
+
+try:
+    with st.spinner("Reading the spectrum, matching the library, unmixing..."):
+        if name.lower().endswith(irio.IMAGE_EXT):
+            spec = digitize_image(data, name, x_left, x_right, y_bottom, y_top)
+        else:
+            spec = irio.load_bytes(data, name, kind)
+        an = analyse(spec)
+        blocks = report.build(an)
+except Exception as e:  # show a readable message instead of a traceback
+    st.error(f"Could not analyse **{name}**: {e}")
+    st.stop()
+
+for n in spec.notes:
+    st.caption(n)
+
+for b in blocks:
+    k, v = b["kind"], b["content"]
+    if k == "title":
+        st.header(v)
+    elif k == "h2":
+        st.subheader(v)
+    elif k == "h3":
+        st.markdown(f"**{v}**")
+    elif k == "text":
+        st.markdown(v)
+    elif k == "result":
+        st.success(v.replace("<br>", "  \n"))
+    elif k == "warning":
+        st.warning(v)
+    elif k == "calc":
+        if b.get("title"):
+            st.markdown(f"*{b['title']}*")
+        st.code("\n".join(v), language=None)
+    elif k == "table":
+        st.dataframe(v, hide_index=True, use_container_width=True)
+    elif k == "image":
+        st.image(v, caption=b.get("caption"))
+    elif k == "structure":
+        st.image(v, caption=b.get("caption"), width=320)
+    elif k == "note":
+        st.markdown("\n".join(f"- {x}" for x in v))
+
+st.download_button("Download report (HTML, printable to PDF)", report.to_html(blocks),
+                   file_name=Path(name).stem + "_IRQuant_report.html", mime="text/html")
