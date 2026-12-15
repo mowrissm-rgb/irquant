@@ -35,10 +35,14 @@ class Analysis:
 #   possible:   HQI >= 40, or HQI >= 25 with R^2 >= 0.90 - shown, but to be verified
 #   none:       otherwise - the compound is not in the library; no structure
 #               and no percentage are reported
-#   a percentage is reported only when the verdict is not "none" and R^2 >= 0.90
+#   a percentage is reported only when the verdict is not "none" and R^2 >= 0.95
 #   diffuse-reflectance references can give at most "possible"
 HQI_ID, HQI_POSSIBLE = 70.0, 40.0
-R2_ID, R2_POSSIBLE, R2_QUANT = 0.95, 0.80, 0.90
+R2_ID, R2_POSSIBLE, R2_SUPPORT = 0.95, 0.80, 0.90
+# A percentage needs the library to explain the spectrum almost fully: a pure
+# compound measured in another laboratory fits only to R^2 ~ 0.90 and would
+# otherwise be given a misleading purity (e.g. 80 % for pure benzocaine).
+R2_QUANT = 0.95
 
 
 def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> Analysis:
@@ -72,7 +76,7 @@ def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> An
     r2 = cls.r2
     if main_hqi >= HQI_ID or (r2 >= R2_ID and main_hqi >= HQI_POSSIBLE):
         verdict = "identified"
-    elif main_hqi >= HQI_POSSIBLE or (r2 >= R2_QUANT and main_hqi >= 25):
+    elif main_hqi >= HQI_POSSIBLE or (r2 >= R2_SUPPORT and main_hqi >= 25):
         verdict = "possible"
     else:
         verdict = "none"
@@ -101,7 +105,7 @@ def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> An
         if not quantified:
             warnings.append(
                 f"Quantity not reported: the library explains only {100*max(r2, 0):.0f} % "
-                "of the spectrum (R^2 < 0.90). The sample may contain something that is "
+                f"of the spectrum (R^2 < {R2_QUANT:.2f}). The sample may contain something that is "
                 "not in the library, or was measured very differently.")
 
     peak_abs = float(np.max(prep["corrected"]))

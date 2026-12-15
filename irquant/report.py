@@ -20,7 +20,7 @@ import pandas as pd  # noqa: E402
 
 from . import __version__, hooke  # noqa: E402
 from .io import ABS, FRAC_T, PCT_T, REFL  # noqa: E402
-from .pipeline import Analysis  # noqa: E402
+from .pipeline import R2_QUANT, Analysis  # noqa: E402
 from .preprocess import EXCLUDED_TEXT, GRID, MASK  # noqa: E402
 
 
@@ -136,7 +136,7 @@ def build(an: Analysis) -> list[dict]:
         "hqi": next(h["hqi"] for h in an.hits if h["ref"].id == main.id),
         "r2": c.r2,
         "components": [(r.name, r.role, f) for r, f, _ in api_rows],
-        "reliable": c.r2 >= 0.90,
+        "reliable": c.r2 >= R2_QUANT,
         "verdict": an.verdict,
         "quantified": an.quantified,
         "closest": [(h["ref"].name, h["hqi"]) for h in an.hits[:3]],
@@ -211,6 +211,7 @@ def build(an: Analysis) -> list[dict]:
         "  identified  if HQI ≥ 70,  or HQI ≥ 40 with library fit R² ≥ 0.95",
         "  possible    if HQI ≥ 40,  or HQI ≥ 25 with R² ≥ 0.90   (to be verified)",
         "  not in library otherwise  (no structure or percentage is reported)",
+        f"  a percentage is reported only if the library fit R² ≥ {R2_QUANT:.2f}",
         f"This sample: HQI({main.name.split(' (')[0]}) = {an.main_hqi:.1f};  R² = {c.r2:.3f}"
         f"  →  {dict(identified='identified', possible='possible match', none='not in library')[an.verdict]}"],
         title="Identification decision"))
@@ -308,7 +309,7 @@ def _quant_blocks(blocks, an, main, main_f):
         blocks.append(B("key", f"CLS result: **{main.name} = {main_f:.1f} %** w/w  "
                         f"(R² = {c.r2:.3f})"))
     else:
-        blocks.append(B("key", f"CLS result **not reported**: fit R² = {c.r2:.3f} < 0.90, "
+        blocks.append(B("key", f"CLS result **not reported**: fit R² = {c.r2:.3f} < {R2_QUANT:.2f}, "
                         "so the numbers above are not reliable."))
     if c.dropped:
         blocks.append(B("text", "Tested and rejected (< 2 %): " + ", ".join(r.name for r in c.dropped) + "."))
@@ -399,7 +400,7 @@ def card_html(d: dict) -> str:
                 f'{"Identified" if d["verdict"] == "identified" else "Possible match"}'
                 ' · quantity not reported</div>'
                 f'<div class="meta">Identification HQI {d["hqi"]:.1f} / 100 · library fit '
-                f'R² = {d["r2"]:.3f} (below 0.90)</div>'
+                f'R² = {d["r2"]:.3f} (below {R2_QUANT:.2f})</div>'
                 '<div class="warn">The library does not explain this spectrum well enough to '
                 'give a percentage; see the warnings.</div></div>')
     comps = d["components"]
@@ -410,7 +411,7 @@ def card_html(d: dict) -> str:
         f' <span style="color:#666">({html.escape(r)})</span></td><td class="r">{f:.1f} %</td></tr>'
         for i, (n, r, f) in enumerate(comps))
     warn = "" if d["reliable"] else (
-        '<div class="warn">⚠ Low fit quality (R² &lt; 0.90): treat these numbers with caution.</div>')
+        f'<div class="warn">⚠ Low fit quality (R² &lt; {R2_QUANT:.2f}): treat these numbers with caution.</div>')
     return (f'<div class="irq-card"><div class="lbl">Main result · quantitative estimation</div>'
             f'<div class="name">{html.escape(d["main"])}</div>'
             f'<div class="pct">{d["pct"]:.1f} % <small>± {d["pm"]} % w/w (semi-quantitative)</small></div>'

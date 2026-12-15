@@ -108,7 +108,9 @@ moisture and sample preparation; HQI = 100·r².
 * **identified** – HQI ≥ 70, or HQI ≥ 40 with library fit R² ≥ 0.95
 * **possible match** – HQI ≥ 40, or HQI ≥ 25 with R² ≥ 0.90 (to be verified)
 * **not in library** – otherwise
-* a percentage is given only when the compound is not "not in library" and R² ≥ 0.90
+* a percentage is given only when the compound is not "not in library" and R² ≥ 0.95
+  (a pure compound measured in another laboratory fits only to R² ≈ 0.90; a percentage
+  from such a fit would be a misleading "purity")
 * if the best match is an excipient but a drug in the fit matches nearly as well
   (HQI ≥ 40 and ≥ 75 % of the best), the drug is reported (a tablet's API)
 
