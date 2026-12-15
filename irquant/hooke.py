@@ -20,7 +20,7 @@ from scipy.signal import find_peaks
 
 C_CM = 2.99792458e10          # speed of light, cm/s
 AMU = 1.66053906660e-27       # kg per atomic mass unit
-MASS = {"H": 1.008, "C": 12.011, "N": 14.007, "O": 15.999, "Si": 28.086}
+MASS = {"H": 1.008, "C": 12.011, "N": 14.007, "O": 15.999, "F": 18.998, "Si": 28.086}
 
 
 @dataclass(frozen=True)
@@ -52,6 +52,10 @@ GROUPS = [
           "[#7;R][#6X3;R](=O)", "conjugation with the ring N atoms lowers it"),
     Group("NH_bend", "N-H bend (amide II)", 1500, 1570, None, None, "[#7X3H1][#6X3]=O",
           ""),
+    Group("CN_double", "C=N stretch (imine / azole ring)", 1580, 1690, ("C", "N"), 1000,
+          "[#6]=,:[#7]", "ring conjugation lowers it"),
+    Group("CF", "C-F stretch", 1000, 1400, ("C", "F"), 590, "[#6]F",
+          "aryl C-F is strengthened by resonance with the ring"),
     Group("CC_ar", "aromatic C=C ring stretch", 1440, 1625, ("C", "C"), 760, "c",
           "ring stretching is a coupled vibration of the whole ring (bond order ~1.5), which a single spring underestimates"),
     Group("CO3", "carbonate C-O asymmetric stretch", 1380, 1470, ("C", "O"), 700,

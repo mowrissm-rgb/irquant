@@ -137,6 +137,10 @@ def build(an: Analysis) -> list[dict]:
         "r2": c.r2,
         "components": [(r.name, r.role, f) for r, f, _ in api_rows],
         "reliable": c.r2 >= 0.90,
+        "verdict": an.verdict,
+        "quantified": an.quantified,
+        "closest": [(h["ref"].name, h["hqi"]) for h in an.hits[:3]],
+        "groups": sorted({g.label for p in an.peaks for g in p["groups"]}),
     }
     blocks.append(B("summary", summary))
     for w in an.warnings:
@@ -151,6 +155,10 @@ def build(an: Analysis) -> list[dict]:
         f"Data points: {len(s.x)}; range {s.x.min():.0f}–{s.x.max():.0f} cm⁻¹; "
         f"y-axis read as **{kind_txt}**. Quantitation needs absorbance because the "
         f"Beer–Lambert law, A = ε·b·c, is linear in absorbance, not in transmittance."))
+    for n in s.notes:
+        if n.startswith("Digitised"):
+            blocks.append(B("text", "Read from a picture: " + n.split("; ", 1)[-1]
+                            + " Values read from a picture are approximate."))
     if an.peaks:
         p0 = max(an.peaks, key=lambda p: p["absorbance"])
         yv = float(np.interp(p0["wavenumber"], s.x, s.raw_y))
@@ -188,14 +196,28 @@ def build(an: Analysis) -> list[dict]:
         "Role": [h["ref"].role for h in top],
         "r": [f"{h['r']:.3f}" for h in top],
         "HQI": [f"{h['hqi']:.1f}" for h in top]})))
-    blocks.append(B("text",
-        f"Unmixing (section 4) detects **{len(c.refs)}** component(s): "
-        + ", ".join(r.name for r in c.refs) + f". Main compound: **{main.name}**."))
-    blocks.append(B("key", f"Identified: **{main.name}** ({main.role}), "
-                    f"HQI {summary['hqi']:.1f}"
-                    + (f"; with {', '.join(r.name for r in c.refs if r.id != main.id)}"
-                       if len(c.refs) > 1 else "")))
-    for r in c.refs:
+    blocks.append(B("calc", [
+        "Decision rule:",
+        "  identified  if library fit R² ≥ 0.95  or  HQI(main compound) ≥ 70",
+        "  possible    if R² ≥ 0.80  or  HQI ≥ 40   (to be verified)",
+        "  not in library otherwise  (no structure or percentage is reported)",
+        f"This sample: HQI({main.name.split(' (')[0]}) = {an.main_hqi:.1f};  R² = {c.r2:.3f}"
+        f"  →  {dict(identified='identified', possible='possible match', none='not in library')[an.verdict]}"],
+        title="Identification decision"))
+    if an.verdict == "none":
+        blocks.append(B("key", "Result: **no compound in the library matches this spectrum**. "
+                        f"Closest: {an.hits[0]['ref'].name} (HQI {an.hits[0]['hqi']:.1f}), "
+                        "which is not a match."))
+    else:
+        blocks.append(B("text",
+            f"Unmixing (section 4) detects **{len(c.refs)}** component(s): "
+            + ", ".join(r.name for r in c.refs) + f". Main compound: **{main.name}**."))
+        word = "Identified" if an.verdict == "identified" else "Possible match (verify)"
+        blocks.append(B("key", f"{word}: **{main.name}** ({main.role}), "
+                        f"HQI {summary['hqi']:.1f}"
+                        + (f"; with {', '.join(r.name for r in c.refs if r.id != main.id)}"
+                           if len(c.refs) > 1 else "")))
+    for r in (c.refs if an.verdict != "none" else []):
         if r.smiles:
             png = structure_png(r.smiles)
             if png:
@@ -215,7 +237,8 @@ def build(an: Analysis) -> list[dict]:
         g = p["groups"]
         rows.append({"Observed (cm⁻¹)": f"{p['wavenumber']:.0f}",
                      "Relative intensity": f"{p['relative']:.2f}",
-                     "Assignment (consistent with identified structure)":
+                     ("Assignment (consistent with identified structure)" if an.verdict != "none"
+                      else "Possible assignments (correlation table)"):
                          "; ".join(x.label for x in g) if g else "fingerprint / skeletal band",
                      "Predicted by Hooke (cm⁻¹)":
                          ", ".join(f"{hooke.hooke_wavenumber(x.k, hooke.reduced_mass(*x.atoms)):.0f}"
@@ -235,6 +258,20 @@ def build(an: Analysis) -> list[dict]:
 
     # ---------------- 4. quantitative estimation
     blocks.append(B("h2", "4. Quantitative estimation"))
+    if an.verdict == "none":
+        blocks.append(B("key", "**Not performed**: quantitation needs a reference spectrum of "
+                        "the compound, and this compound is not in the library."))
+    _quant_blocks(blocks, an, main, main_f) if an.verdict != "none" else None
+
+    # ---------------- 5. conclusion
+    blocks.append(B("h2", "5. Result"))
+    blocks.append(B("summary", summary))
+    _tail_blocks(blocks, an)
+    return blocks
+
+
+def _quant_blocks(blocks, an, main, main_f):
+    c = an.cls
     blocks.append(B("h3", "4a. Classical Least Squares (Beer–Lambert additivity)"))
     names = " + ".join(f"c{i+1}·A({r.name.split(' (')[0]})" for i, r in enumerate(c.refs))
     blocks.append(B("calc", [
@@ -257,8 +294,12 @@ def build(an: Analysis) -> list[dict]:
     lines.append(f"Goodness of fit: R² = {c.r2:.4f}  (1.000 = sample fully explained by the library)")
     lines.append(f"Closure Σcᵢ = {S:.3f} (≈1 when nothing is missing from the model)")
     blocks.append(B("calc", lines, title="Substitution"))
-    blocks.append(B("key", f"CLS result: **{main.name} = {main_f:.1f} %** w/w  "
-                    f"(R² = {c.r2:.3f})"))
+    if an.quantified:
+        blocks.append(B("key", f"CLS result: **{main.name} = {main_f:.1f} %** w/w  "
+                        f"(R² = {c.r2:.3f})"))
+    else:
+        blocks.append(B("key", f"CLS result **not reported**: fit R² = {c.r2:.3f} < 0.90, "
+                        "so the numbers above are not reliable."))
     if c.dropped:
         blocks.append(B("text", "Tested and rejected (< 2 %): " + ", ".join(r.name for r in c.dropped) + "."))
     blocks.append(B("image", fig_fit(an), caption="Figure 2. CLS fit; shaded areas are each "
@@ -283,9 +324,9 @@ def build(an: Analysis) -> list[dict]:
             "CLS uses the whole spectrum and is reported as the result; the single band is an "
             "independent check and is inflated if excipients absorb in the marker band."))
 
-    # ---------------- 5. conclusion
-    blocks.append(B("h2", "5. Result"))
-    blocks.append(B("summary", summary))
+
+def _tail_blocks(blocks, an):
+    c = an.cls
     blocks.append(B("h2", "Assumptions and limitations"))
     blocks.append(B("note", [
         "Semi-quantitative: no calibration standards were measured with this sample. "
@@ -301,10 +342,10 @@ def build(an: Analysis) -> list[dict]:
         "determine the structure of a compound that is not in the library.",
     ]))
     blocks.append(B("h2", "Sources"))
+    srcs = c.refs if an.verdict != "none" else [h["ref"] for h in an.hits[:3]]
     blocks.append(B("note", [
         f"{r.name}: {r.meta['source']}; {r.meta['origin'] or r.meta['owner']}; state: "
-        f"{r.meta['state']}. {r.meta['url']}" for r in c.refs]))
-    return blocks
+        f"{r.meta['state']}. {r.meta['url']}" for r in srcs]))
 
 
 # ---------------------------------------------------------------- result card
@@ -322,6 +363,7 @@ CARD_CSS = """
 .irq-card td{padding:3px 6px;border-bottom:1px solid #e3e7ef}
 .irq-card td.r{text-align:right;font-weight:700}
 .irq-card .warn{color:#a15c00;font-weight:600;font-size:.85em;margin-top:6px}
+.irq-none{border-color:#a15c00;background:linear-gradient(180deg,#fff4e5 0%,#ffffff 100%)}
 .irq-key{background:#fff6cc;border-left:5px solid #e0a800;padding:8px 12px;margin:8px 0;
   border-radius:4px;color:#1a1a1a}
 """
@@ -329,6 +371,27 @@ _PALETTE = ["#0b7a3b", "#1f77b4", "#ff7f0e", "#9467bd", "#8c564b", "#e377c2", "#
 
 
 def card_html(d: dict) -> str:
+    if d.get("verdict") == "none":
+        close = ", ".join(f"{html.escape(n)} (HQI {h:.0f})" for n, h in d["closest"])
+        groups = ", ".join(html.escape(g) for g in d["groups"]) or "none assigned"
+        return ('<div class="irq-card irq-none"><div class="lbl">Main result · identification</div>'
+                '<div class="name">Not in the reference library</div>'
+                '<div class="pct" style="color:#a15c00;font-size:2em">No match</div>'
+                f'<div class="meta">Closest library spectra (not matches): {close}</div>'
+                f'<div class="meta" style="margin-top:8px"><b>Functional groups suggested by the '
+                f'peaks:</b> {groups}</div>'
+                '<div class="warn">Quantity cannot be estimated without a reference spectrum of '
+                'this compound. Add its spectrum to the library (see README).</div></div>')
+    if not d.get("quantified", True):
+        return ('<div class="irq-card"><div class="lbl">Main result · identification</div>'
+                f'<div class="name">{html.escape(d["main"])}</div>'
+                f'<div class="pct" style="color:#a15c00;font-size:1.8em">'
+                f'{"Identified" if d["verdict"] == "identified" else "Possible match"}'
+                ' · quantity not reported</div>'
+                f'<div class="meta">Identification HQI {d["hqi"]:.1f} / 100 · library fit '
+                f'R² = {d["r2"]:.3f} (below 0.90)</div>'
+                '<div class="warn">The library does not explain this spectrum well enough to '
+                'give a percentage; see the warnings.</div></div>')
     comps = d["components"]
     bar = "".join(f'<div style="width:{f:.2f}%;background:{_PALETTE[i % len(_PALETTE)]}" '
                   f'title="{html.escape(n)} {f:.1f} %"></div>' for i, (n, _, f) in enumerate(comps))

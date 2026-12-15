@@ -70,6 +70,27 @@ The spectra are **not stored in this repository** (the Coblentz collection is
 app runs it automatically on first start (about 30 s). Every spectrum's source URL is in
 `data/library/library.json` and printed in each report.
 
+## Your own reference spectra (in-house library)
+
+Compounds that are not in the NIST demo set (e.g. fluconazole) are reported as
+**"Not in the reference library"**: no structure or percentage is guessed. To add one,
+export the pure compound's spectrum from the instrument software and list it in
+`data/user_library/user_library.json` (instructions in `data/user_library/README.md`).
+
+## Identification rule
+
+* **identified** – library fit R² ≥ 0.95 or HQI ≥ 70
+* **possible match** – R² ≥ 0.80 or HQI ≥ 40 (to be verified)
+* **not in library** – otherwise
+* a percentage is given only when the compound is not "not in library" and R² ≥ 0.90
+
+## Graph pictures
+
+Pictures are read automatically: the plot frame, the curve (by its colour, so peak
+markers, labels and logos are ignored) and the axis numbers (OCR of the tick labels,
+e.g. an OPUS printout running 4000→690 cm⁻¹ and 99.5–100 %T). Exported data files
+(CSV/DPT/JCAMP) are still more accurate than pictures.
+
 ## Assumptions and limits
 
 * **Semi-quantitative** until an in-house library exists: each pure reference acts as

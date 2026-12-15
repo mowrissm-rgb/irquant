@@ -24,6 +24,20 @@ class Analysis:
     marker_sample_area: float | None
     marker_ref_area: float | None
     warnings: list = field(default_factory=list)
+    verdict: str = "identified"       # identified | possible | none
+    quantified: bool = True
+    main_hqi: float = 0.0
+
+
+# Decision rules (reported in every report):
+#   identified: the library explains the spectrum (CLS R^2 >= 0.95) or the main
+#               compound matches on its own (HQI >= 70)
+#   possible:   R^2 >= 0.80 or HQI >= 40 - shown, but to be verified
+#   none:       otherwise - the compound is not in the library; no structure
+#               and no percentage are reported
+#   a percentage is reported only when the verdict is not "none" and R^2 >= 0.90
+HQI_ID, HQI_POSSIBLE = 70.0, 40.0
+R2_ID, R2_POSSIBLE, R2_QUANT = 0.95, 0.80, 0.90
 
 
 def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> Analysis:
@@ -40,27 +54,57 @@ def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> An
 
     apis = [r for r in cls.refs if r.is_api]
     main = apis[0] if apis else cls.refs[0]
-    if not apis:
-        warnings.append("No active ingredient from the library was detected; the "
-                        "sample may contain a drug that is not in the library yet.")
-    if cls.r2 < 0.90:
+    main_hqi = next(h["hqi"] for h in hits if h["ref"].id == main.id)
+    r2 = cls.r2
+    if r2 >= R2_ID or main_hqi >= HQI_ID:
+        verdict = "identified"
+    elif r2 >= R2_POSSIBLE or main_hqi >= HQI_POSSIBLE:
+        verdict = "possible"
+    else:
+        verdict = "none"
+    quantified = verdict != "none" and r2 >= R2_QUANT
+
+    if verdict == "none":
         warnings.append(
-            f"The library components explain only {100*cls.r2:.0f} % of the spectrum "
-            "(R^2 < 0.90). The sample probably contains something that is not in the "
-            "library, or was measured very differently; treat the percentages with caution.")
-    if hits[0]["ref"].id != main.id and hits[0]["r"] > 0.95 and len(cls.refs) == 1:
-        warnings.append("Direct library match and unmixing disagree on the main compound.")
+            f"No compound in the library matches this spectrum (best match "
+            f"{hits[0]['ref'].name}, HQI {hits[0]['hqi']:.1f} / 100; library fit "
+            f"R^2 = {r2:.2f}). The compound is probably not in the library yet. "
+            "Functional groups are still listed from the peak positions.")
+    else:
+        if not apis:
+            warnings.append("No active ingredient from the library was detected; the "
+                            "sample may contain a drug that is not in the library yet.")
+        if verdict == "possible":
+            warnings.append(
+                f"Only a possible match: {main.name} (HQI {main_hqi:.1f}, R^2 {r2:.2f}). "
+                "Confirm with a reference spectrum measured on the same instrument.")
+        if not quantified:
+            warnings.append(
+                f"Quantity not reported: the library explains only {100*max(r2, 0):.0f} % "
+                "of the spectrum (R^2 < 0.90). The sample may contain something that is "
+                "not in the library, or was measured very differently.")
+
+    peak_abs = float(np.max(prep["corrected"]))
+    if peak_abs < 0.02:
+        warnings.append(
+            f"Very weak spectrum: the strongest band has absorbance {peak_abs:.4f} "
+            f"(only about {100*(1-10**-peak_abs):.1f} %T deep). A good solid spectrum has "
+            "bands of 0.2-1.5 absorbance (20-60 %T). Use more sample / better ATR contact "
+            "or a KBr disc and record again.")
 
     peaks = hooke.pick_peaks(GRID, prep["corrected"])
-    smiles = []
-    for r in cls.refs:
-        s = r.smiles or hooke.PROXY_SMILES.get(r.id)
-        if s:
-            smiles.append(s)
-    peaks = hooke.assign(peaks, hooke.allowed_groups(smiles))
+    allowed = None
+    if verdict != "none":
+        smiles = []
+        for r in cls.refs:
+            s = r.smiles or hooke.PROXY_SMILES.get(r.id)
+            if s:
+                smiles.append(s)
+        allowed = hooke.allowed_groups(smiles)
+    peaks = hooke.assign(peaks, allowed)
 
     marker = ms = mr = None
-    if main.is_api:
+    if main.is_api and quantified:
         others = [r for r in cls.refs if r.id != main.id]
         marker = marker_band(main, others)
         ms = band_area(prep["norm"], marker["lo"], marker["hi"])
@@ -68,7 +112,8 @@ def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> An
 
     return Analysis(spectrum=spectrum, prep=prep, hits=hits, cls=cls, main=main,
                     peaks=peaks, marker=marker, marker_sample_area=ms,
-                    marker_ref_area=mr, warnings=warnings)
+                    marker_ref_area=mr, warnings=warnings, verdict=verdict,
+                    quantified=quantified, main_hqi=main_hqi)
 
 
 def simulate_mixture(components: dict[str, float], noise: float = 0.002,

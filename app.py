@@ -51,7 +51,10 @@ with st.expander("Options (only if the result looks wrong)"):
     y_choice = st.selectbox("y-axis of the uploaded data",
                             ["Detect automatically", "% Transmittance", "Transmittance (0-1)",
                              "Absorbance"])
-    st.markdown("For graph pictures: axis values at the edges of the plot frame")
+    auto_axes = st.checkbox("For graph pictures: read the axis values from the picture "
+                            "automatically", value=True)
+    st.markdown("Used if automatic reading is off or fails: axis values at the edges "
+                "of the plot frame")
     c1, c2, c3, c4 = st.columns(4)
     x_left = c1.number_input("x at left", value=4000.0)
     x_right = c2.number_input("x at right", value=400.0)
@@ -79,7 +82,8 @@ if data is None:
 try:
     with st.spinner("Reading the spectrum, matching the library, unmixing..."):
         if name.lower().endswith(irio.IMAGE_EXT):
-            spec = digitize_image(data, name, x_left, x_right, y_bottom, y_top)
+            spec = digitize_image(data, name, x_left, x_right, y_bottom, y_top,
+                                  auto_axes=auto_axes)
         else:
             spec = irio.load_bytes(data, name, kind)
         an = analyse(spec)

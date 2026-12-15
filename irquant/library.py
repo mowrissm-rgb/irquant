@@ -11,6 +11,8 @@ import numpy as np
 from .preprocess import prepare
 
 LIB_DIR = Path(__file__).resolve().parents[1] / "data" / "library"
+# In-house reference spectra (your own FTIR measurements), stored in the repo.
+USER_DIR = Path(__file__).resolve().parents[1] / "data" / "user_library"
 
 
 @dataclass
@@ -41,4 +43,31 @@ def load_library(lib_dir: str = str(LIB_DIR)) -> tuple[Reference, ...]:
             id=m["id"], name=m["name"], role=m["role"], smiles=m.get("smiles"),
             formula_text=m.get("formula_text", ""), meta=m,
             x=arr[:, 0], absorbance=arr[:, 1], prep=prepare(arr[:, 0], arr[:, 1])))
-    return tuple(refs)
+    user = load_user_library()
+    ids = {u.id for u in user}
+    return tuple([r for r in refs if r.id not in ids] + user)
+
+
+def load_user_library(user_dir: Path = USER_DIR) -> list[Reference]:
+    """Spectra listed in data/user_library/user_library.json.
+
+    Each entry: {"id", "name", "role" ("API" or "Excipient (...)"), "smiles",
+    "file" (CSV/TXT/DPT/JDX exported from the instrument), optional
+    "y_units" ("percent_transmittance" | "absorbance" | ...), "state",
+    "source"}. A user entry with the same id as a NIST one replaces it.
+    """
+    from .io import load_bytes
+    idx = user_dir / "user_library.json"
+    if not idx.exists():
+        return []
+    out = []
+    for m in json.loads(idx.read_text(encoding="utf-8")):
+        spec = load_bytes((user_dir / m["file"]).read_bytes(), m["file"], m.get("y_units"))
+        meta = {"source": m.get("source", "In-house FTIR measurement"),
+                "origin": m.get("origin", ""), "owner": "", "state": m.get("state", ""),
+                "url": m.get("file"), **m}
+        out.append(Reference(
+            id=m["id"], name=m["name"], role=m["role"], smiles=m.get("smiles"),
+            formula_text=m.get("formula_text", ""), meta=meta, x=spec.x,
+            absorbance=spec.absorbance, prep=prepare(spec.x, spec.absorbance)))
+    return out

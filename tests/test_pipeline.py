@@ -126,3 +126,25 @@ def test_report_contains_worked_calculations():
     for needed in ("A = 2 − log10(", "sqrt(k/mu)", "cᵢ/Σc × 100", "A_test / A_std",
                    "Paracetamol (Acetaminophen)"):
         assert needed in html, needed
+
+
+# ---------------------------------------------------------------- unknowns and pictures
+def test_compound_not_in_library_is_reported_as_no_match():
+    """A drug missing from the library must not be named as its nearest neighbour."""
+    lib = load_library()
+    without_aspirin = tuple(r for r in lib if r.id not in ("aspirin", "salicylic_acid"))
+    x, y = simulate_mixture({"aspirin": 1})
+    an = analyse(irio.parse_table_text(_csv(x, y)), refs=without_aspirin)
+    assert an.verdict in ("none", "possible")
+    assert not an.quantified
+    card = report.card_html(next(b["content"] for b in report.build(an) if b["kind"] == "summary"))
+    assert "No match" in card or "quantity not reported" in card
+
+
+def test_graph_axes_read_automatically():
+    s = digitize_image((EX / "simulated_tablet_graph.png").read_bytes(), "g.png",
+                       x_left=1, x_right=2, y_bottom=0, y_top=1)   # wrong manual values
+    if not s.header.get("axes_auto"):
+        pytest.skip("OCR not installed")
+    assert abs(s.x.max() - 4000) < 60 and abs(s.x.min() - 400) < 60
+    assert 0 <= s.raw_y.min() and s.raw_y.max() <= 100
