@@ -25,7 +25,10 @@ def ensure_data() -> bool:
     if not (ROOT / "data" / "library" / "library.json").exists():
         runpy.run_path(str(ROOT / "scripts" / "build_library.py"), run_name="__main__")
     if not (EXAMPLES / "paracetamol_PNNL_independent.jdx").exists():
-        runpy.run_path(str(ROOT / "scripts" / "make_examples.py"), run_name="__main__")
+        try:   # examples are optional; never block the app on them
+            runpy.run_path(str(ROOT / "scripts" / "make_examples.py"), run_name="__main__")
+        except Exception as e:  # noqa: BLE001
+            print("examples not created:", e)
     return True
 
 

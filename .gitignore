@@ -8,3 +8,4 @@ __pycache__/
 # not redistributed: the Coblentz collection is copyright NIST, all rights reserved.
 data/library/
 examples/
+data/raw/

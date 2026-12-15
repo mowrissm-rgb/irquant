@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import sys
-import urllib.request
 from pathlib import Path
 
 import matplotlib
@@ -19,6 +18,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
 from irquant.pipeline import simulate_mixture  # noqa: E402
 
 OUT = ROOT / "examples"
@@ -52,10 +52,9 @@ def main() -> None:
             ax.set_ylabel("%T")
             fig.savefig(OUT / "simulated_tablet_graph.png", dpi=110, bbox_inches="tight")
             plt.close(fig)
-    url = "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C103902&Index=2&Type=IR"
-    req = urllib.request.Request(url, headers={"User-Agent": "IRQuant-examples"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        (OUT / "paracetamol_PNNL_independent.jdx").write_bytes(r.read())
+    from build_library import fetch_cached   # same retry/back-off and cache
+    text = fetch_cached("C103902", 2)
+    (OUT / "paracetamol_PNNL_independent.jdx").write_text(text, encoding="latin-1")
     print("examples written to", OUT)
 
 

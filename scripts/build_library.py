@@ -63,17 +63,53 @@ FORMULA_TEXT = {
 }
 
 
-def fetch(url: str) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": "IRQuant-library-builder"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return r.read().decode("latin-1")
+RAW = ROOT / "data" / "raw"          # downloaded JCAMP files, kept so a retry resumes
+SPACING_S = 3.0                       # pause between requests
+MAX_TRIES = 6
+
+
+def fetch(url: str, attempts: int = MAX_TRIES) -> str:
+    """GET with retries. NIST answers 429 (Too Many Requests) to busy shared
+    cloud IPs; wait as long as it asks (Retry-After) or back off 5, 10, 20... s."""
+    import urllib.error
+    for n in range(attempts):
+        req = urllib.request.Request(url, headers={"User-Agent": "IRQuant-library-builder"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read().decode("latin-1")
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or n == attempts - 1:
+                raise
+            wait = e.headers.get("Retry-After")
+            wait = float(wait) if wait and wait.isdigit() else min(5 * 2 ** n, 60)
+        except urllib.error.URLError:
+            if n == attempts - 1:
+                raise
+            wait = min(5 * 2 ** n, 60)
+        print(f"  retry in {wait:.0f} s: {url}")
+        time.sleep(wait)
+    raise RuntimeError("unreachable")
+
+
+def fetch_cached(cid: str, idx: int) -> str:
+    """Download once; later runs (or a retry after an error) reuse the file."""
+    RAW.mkdir(parents=True, exist_ok=True)
+    f = RAW / f"{cid}_{idx}.jdx"
+    if f.exists() and f.stat().st_size > 1000:
+        return f.read_text(encoding="latin-1")
+    text = fetch(NIST.format(cid=cid, idx=idx))
+    if "##XYDATA" not in text and "##PEAK TABLE" not in text:
+        raise RuntimeError(f"NIST returned no spectrum for {cid} index {idx}")
+    f.write_text(text, encoding="latin-1")
+    time.sleep(SPACING_S)             # be polite to NIST
+    return text
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     meta = []
     for key, name, role, cid, idx, smiles in ENTRIES:
-        text = fetch(NIST.format(cid=cid, idx=idx))
+        text = fetch_cached(cid, idx)
         spec = parse_jcamp_text(text)
         x, a = spec.x, spec.absorbance
         keep = (x >= 600) & (x <= 4000)
@@ -94,7 +130,6 @@ def main() -> None:
             "n_points": int(len(x)),
         })
         print(f"{key:18s} {len(x):5d} pts  {h.get('STATE','')[:40]:40s} {h.get('YUNITS','')}")
-        time.sleep(1.0)  # be polite to NIST
     (OUT / "library.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(f"wrote {len(meta)} spectra to {OUT}")
 
