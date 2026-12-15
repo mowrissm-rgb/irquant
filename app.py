@@ -18,7 +18,7 @@ st.set_page_config(page_title="IRQuant - IR quantitative estimation", page_icon=
                    layout="centered")
 
 
-@st.cache_resource(show_spinner="First start: downloading the reference library from NIST...")
+@st.cache_resource(show_spinner="First start: downloading the 43-compound reference library from NIST (about 3 minutes, once)...")
 def ensure_data() -> bool:
     """The NIST spectra are not stored in the repo; fetch them once per server."""
     import runpy

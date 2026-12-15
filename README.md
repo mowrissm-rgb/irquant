@@ -32,43 +32,64 @@ IRQuant reports, in lab-notebook form (formula → substituted values → answer
 5. **Result:** e.g. *Paracetamol 64.7 % w/w; other components 35.3 % (lactose 19.7 %,
    cellulose 15.6 %)*, plus assumptions, warnings and data sources.
 
-## Status: feasibility demo (v0.1)
+## Status: feasibility demo (v0.2)
+
+### Identification on independent real spectra
+
+`python validation/validate_identification.py`: for library compounds that NIST holds
+more than one solid spectrum of, the extra spectra (another laboratory or method, never
+part of the library) are identified as unknowns, as a data file, as NIST's own plot
+picture, and as a redrawn journal-style picture.
+
+| Unknown samples | Input | Correct compound ranked 1st | App's final answer correct |
+|---|---|---|---|
+| 14 transmission spectra (KBr / mull, like a college FTIR) | data file | 93 % | 86 % |
+| | NIST plot picture | 93 % | 79 % |
+| | journal-style picture | 93 % | 86 % |
+| 7 PNNL diffuse-reflectance spectra | data file | 29 % | 29 % |
+
+Diffuse reflectance of neat powders distorts the bands (saturation, inverted bands), so
+those spectra do not match transmission references; ordinary KBr / ATR measurements are
+not affected. "Final answer correct" counts "identified" and "possible match" with the
+right name; a "not in library" answer for a library compound counts as wrong.
+
+### Quantitation
 
 | Test | Result |
 |---|---|
-| Simulated tablets (known mixtures of library spectra, CSV) | recovered within 0.6 % w/w, R² ≥ 0.999 |
-| Same tablet as a **graph picture** (digitised) | 62.9 % vs 65 % true |
-| **Real** paracetamol spectrum from another lab and method (PNNL diffuse reflectance) | correctly **identified** as paracetamol; quantitation **fails** (35 %, R² 0.71), and the app flags it |
+| Simulated tablets (known mixtures of library spectra, CSV) | recovered within 2 % w/w, R² ≥ 0.99 |
+| Same tablet as a **graph picture** (digitised) | 60 % vs 65 % true (part goes to phenacetin, paracetamol's near-twin) |
+| **Real** paracetamol spectrum from another lab and method (PNNL diffuse reflectance) | named as a possible match; quantity **not reported** (R² too low) |
 
-The last row is the key finding: identification transfers between instruments, but
-quantitation needs reference spectra recorded **on the same instrument and method as
-the samples**. That is the next step (see Roadmap). The simulated tests check the
-software and arithmetic, not real tablets.
+Identification transfers between instruments; quantitation needs reference spectra
+recorded **on the same instrument and method as the samples** (see Roadmap). The
+simulated tests check the software and arithmetic, not real tablets.
 
-## Reference library (demo)
+## Reference library (demo): 43 compounds
 
 From the [NIST Chemistry WebBook (SRD 69)](https://webbook.nist.gov/chemistry/):
 Coblentz Society evaluated solid-state transmission spectra (KBr disc / mull) where
 available, otherwise the PNNL/IARPA solid-phase reflectance set (public domain).
 
-| Compound | Role | Spectrum |
-|---|---|---|
-| Paracetamol | API | Coblentz, Nujol mull |
-| Aspirin | API | Coblentz, KBr disc |
-| Salicylic acid | API / impurity | Coblentz, KBr pellet |
-| Caffeine | API | PNNL, reflectance |
-| Lactose | diluent | Coblentz, KBr disc (1 mg/200 mg) |
-| D-Mannitol | diluent | Coblentz, Nujol mull |
-| Sucrose | diluent / sweetener | Coblentz, split mull |
-| Stearic acid | lubricant | Coblentz, solid |
-| Calcium carbonate | diluent | Coblentz, CsI pellet |
-| Cellulose (MCC) | diluent / binder | PNNL, reflectance |
-| Talc | glidant | PNNL, reflectance |
+* **Active ingredients (26):** paracetamol, aspirin, salicylic acid, caffeine*, phenacetin,
+  acetanilide, benzocaine, sulfadiazine, sulfamethoxazole, nicotinamide, nicotinic acid,
+  barbital, phenobarbital, chloramphenicol, chlorpropamide, hydrocortisone, testosterone,
+  hydrochlorothiazide, griseofulvin, diazepam, warfarin, dapsone, primidone, meprobamate,
+  nitrofurantoin, guaifenesin
+* **Excipients (17):** lactose, cellulose*, sucrose, mannitol, sorbitol, stearic acid,
+  talc*, colloidal silica, calcium carbonate, citric acid, tartaric acid, benzoic acid,
+  propylparaben, saccharin, vanillin, urea, glycine
+
+\* only a PNNL diffuse-reflectance spectrum exists in NIST: these can be reported as a
+"possible match" but never "identified", and rank below an equally good transmission match.
+
+Many common drugs (ibuprofen, diclofenac, metformin, fluconazole, ...) have no solid
+spectrum in NIST; add them from your own instrument (next section).
 
 The spectra are **not stored in this repository** (the Coblentz collection is
 © NIST, all rights reserved): `python scripts/build_library.py` downloads them, and the
-app runs it automatically on first start (about 30 s). Every spectrum's source URL is in
-`data/library/library.json` and printed in each report.
+app runs it automatically on first start (about 3 minutes). Every spectrum's source URL
+is in `data/library/library.json` and printed in each report.
 
 ## Your own reference spectra (in-house library)
 
@@ -79,16 +100,25 @@ export the pure compound's spectrum from the instrument software and list it in
 
 ## Identification rule
 
-* **identified** – library fit R² ≥ 0.95 or HQI ≥ 70
-* **possible match** – R² ≥ 0.80 or HQI ≥ 40 (to be verified)
+The identity comes from the library match; the CLS unmixing gives the composition.
+The match score r is 70 % the correlation over the fingerprint region (700–1850 cm⁻¹)
+and 30 % over the whole analysed range, because the broad O–H / N–H region changes with
+moisture and sample preparation; HQI = 100·r².
+
+* **identified** – HQI ≥ 70, or HQI ≥ 40 with library fit R² ≥ 0.95
+* **possible match** – HQI ≥ 40, or HQI ≥ 25 with R² ≥ 0.90 (to be verified)
 * **not in library** – otherwise
 * a percentage is given only when the compound is not "not in library" and R² ≥ 0.90
+* if the best match is an excipient but a drug in the fit matches nearly as well
+  (HQI ≥ 40 and ≥ 75 % of the best), the drug is reported (a tablet's API)
 
 ## Graph pictures
 
 Pictures are read automatically: the plot frame, the curve (by its colour, so peak
 markers, labels and logos are ignored) and the axis numbers (OCR of the tick labels,
-e.g. an OPUS printout running 4000→690 cm⁻¹ and 99.5–100 %T). Exported data files
+e.g. an OPUS printout running 4000→690 cm⁻¹ and 99.5–100 %T). Wavelength axes in
+micrometres (older spectra) are converted with ν̄ = 10 000/λ; transmittance drawn as
+0–1 and absorbance plots (bands pointing up) are recognised. Exported data files
 (CSV/DPT/JCAMP) are still more accurate than pictures.
 
 ## Assumptions and limits

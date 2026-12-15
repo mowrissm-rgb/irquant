@@ -188,18 +188,28 @@ def build(an: Analysis) -> list[dict]:
     blocks.append(B("h2", "2. Identification of the compound (library match)"))
     blocks.append(B("text",
         "Each library spectrum is compared with the sample by the Pearson correlation "
-        "coefficient r over the analysed regions; the hit-quality index is HQI = 100·r²."))
+        "coefficient, over the fingerprint region 700–1850 cm⁻¹ (r_fp) and over the whole "
+        "analysed range (r_all). The fingerprint gets 70 % of the weight because the broad "
+        "O–H / N–H region changes with moisture and sample preparation: "
+        "r = 0.7·r_fp + 0.3·r_all, and the hit-quality index is HQI = 100·r²."))
     top = an.hits[:5]
     blocks.append(B("table", pd.DataFrame({
         "Rank": range(1, len(top) + 1),
         "Reference compound": [h["ref"].name for h in top],
         "Role": [h["ref"].role for h in top],
+        "r_fp": [f"{h['r_fp']:.3f}" for h in top],
+        "r_all": [f"{h['r_all']:.3f}" for h in top],
         "r": [f"{h['r']:.3f}" for h in top],
         "HQI": [f"{h['hqi']:.1f}" for h in top]})))
+    h0 = an.hits[0]
     blocks.append(B("calc", [
+        f"Best match {h0['ref'].name.split(' (')[0]}:",
+        f"  r   = 0.7 × r_fp + 0.3 × r_all = 0.7 × {h0['r_fp']:.3f} + 0.3 × {h0['r_all']:.3f}"
+        f" = {h0['r']:.3f}",
+        f"  HQI = 100 × r² = 100 × {h0['r']:.3f}² = {h0['hqi']:.1f}",
         "Decision rule:",
-        "  identified  if library fit R² ≥ 0.95  or  HQI(main compound) ≥ 70",
-        "  possible    if R² ≥ 0.80  or  HQI ≥ 40   (to be verified)",
+        "  identified  if HQI ≥ 70,  or HQI ≥ 40 with library fit R² ≥ 0.95",
+        "  possible    if HQI ≥ 40,  or HQI ≥ 25 with R² ≥ 0.90   (to be verified)",
         "  not in library otherwise  (no structure or percentage is reported)",
         f"This sample: HQI({main.name.split(' (')[0]}) = {an.main_hqi:.1f};  R² = {c.r2:.3f}"
         f"  →  {dict(identified='identified', possible='possible match', none='not in library')[an.verdict]}"],

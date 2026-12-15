@@ -31,6 +31,13 @@ class Reference:
     def is_api(self) -> bool:
         return self.role.upper().startswith("API")
 
+    @property
+    def low_quality(self) -> bool:
+        """Diffuse-reflectance references (PNNL) are distorted compared with the
+        transmission / ATR spectra users measure: saturated and partly inverted
+        bands. They may suggest a compound but never confirm it on their own."""
+        return "reflect" in str(self.meta.get("original_y_units", "")).lower()
+
 
 @lru_cache(maxsize=1)
 def load_library(lib_dir: str = str(LIB_DIR)) -> tuple[Reference, ...]:

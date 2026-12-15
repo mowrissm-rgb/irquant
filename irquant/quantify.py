@@ -35,11 +35,39 @@ def pearson(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / den) if den > 0 else 0.0
 
 
+# Fingerprint region: the bands that make each compound unique. The broad
+# O-H / N-H region above 2700 cm-1 changes with moisture (wet KBr) and sample
+# preparation, so it gets less weight in the match.
+FINGERPRINT = MASK & (GRID < 1850.0)
+W_FINGERPRINT = 0.7
+LOW_QUALITY_PENALTY = 0.1   # subtracted from r when ranking reflectance references
+
+
+def _pearson_on(a: np.ndarray, b: np.ndarray, m: np.ndarray) -> float:
+    a = a[m] - a[m].mean()
+    b = b[m] - b[m].mean()
+    den = np.sqrt((a * a).sum() * (b * b).sum())
+    return float((a * b).sum() / den) if den > 0 else 0.0
+
+
+def similarity(a: np.ndarray, b: np.ndarray) -> float:
+    """Match score r: 70 % fingerprint correlation + 30 % whole-range correlation."""
+    return W_FINGERPRINT * _pearson_on(a, b, FINGERPRINT) + \
+        (1 - W_FINGERPRINT) * _pearson_on(a, b, MASK)
+
+
 def library_match(sample_norm: np.ndarray, refs: tuple[Reference, ...]) -> list[dict]:
-    hits = [{"ref": r, "r": pearson(sample_norm, r.prep["norm"])} for r in refs]
+    hits = []
+    for r in refs:
+        r_fp = _pearson_on(sample_norm, r.prep["norm"], FINGERPRINT)
+        r_all = _pearson_on(sample_norm, r.prep["norm"], MASK)
+        hits.append({"ref": r, "r_fp": r_fp, "r_all": r_all,
+                     "r": W_FINGERPRINT * r_fp + (1 - W_FINGERPRINT) * r_all})
     for h in hits:
         h["hqi"] = 100.0 * max(h["r"], 0.0) ** 2     # hit-quality index, 0-100
-    return sorted(hits, key=lambda h: -h["r"])
+    # Distorted diffuse-reflectance references are less trusted: when a good
+    # transmission/ATR reference scores nearly as well, it is ranked first.
+    return sorted(hits, key=lambda h: -(h["r"] - (LOW_QUALITY_PENALTY if h["ref"].low_quality else 0)))
 
 
 @dataclass

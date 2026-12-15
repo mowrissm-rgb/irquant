@@ -20,7 +20,8 @@ from scipy.signal import find_peaks
 
 C_CM = 2.99792458e10          # speed of light, cm/s
 AMU = 1.66053906660e-27       # kg per atomic mass unit
-MASS = {"H": 1.008, "C": 12.011, "N": 14.007, "O": 15.999, "F": 18.998, "Si": 28.086}
+MASS = {"H": 1.008, "C": 12.011, "N": 14.007, "O": 15.999, "F": 18.998, "Si": 28.086,
+        "S": 32.06, "Cl": 35.45}
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,11 @@ GROUPS = [
           "[#6]=,:[#7]", "ring conjugation lowers it"),
     Group("CF", "C-F stretch", 1000, 1400, ("C", "F"), 590, "[#6]F",
           "aryl C-F is strengthened by resonance with the ring"),
+    Group("NO2", "N-O stretch (nitro, asymmetric)", 1490, 1570, ("N", "O"), 1000,
+          "[N+](=O)[O-]", "resonance spreads the N=O double bond over both N-O bonds"),
+    Group("SO2", "S=O stretch (sulfonamide / sulfone)", 1120, 1370, ("S", "O"), 900,
+          "[#16](=O)=O", "two coupled S=O bonds give symmetric (~1150) and asymmetric (~1330) bands"),
+    Group("CCl", "C-Cl stretch", 700, 850, ("C", "Cl"), 340, "[#6]Cl", ""),
     Group("CC_ar", "aromatic C=C ring stretch", 1440, 1625, ("C", "C"), 760, "c",
           "ring stretching is a coupled vibration of the whole ring (bond order ~1.5), which a single spring underestimates"),
     Group("CO3", "carbonate C-O asymmetric stretch", 1380, 1470, ("C", "O"), 700,
@@ -72,6 +78,7 @@ GROUPS = [
 PROXY_SMILES = {
     "cellulose": "OCC1OC(OC)C(O)C(O)C1O",      # one glucose repeat unit
     "talc": "O[Si](O)(O)O",                     # silicate + O-H
+    "silica": "O[Si](O)(O)O",
 }
 
 

@@ -30,12 +30,13 @@ class Analysis:
 
 
 # Decision rules (reported in every report):
-#   identified: the library explains the spectrum (CLS R^2 >= 0.95) or the main
-#               compound matches on its own (HQI >= 70)
-#   possible:   R^2 >= 0.80 or HQI >= 40 - shown, but to be verified
+#   identity: the best library match (r = 0.7 r_fingerprint + 0.3 r_all, HQI = 100 r^2)
+#   identified: HQI >= 70, or HQI >= 40 with CLS R^2 >= 0.95
+#   possible:   HQI >= 40, or HQI >= 25 with R^2 >= 0.90 - shown, but to be verified
 #   none:       otherwise - the compound is not in the library; no structure
 #               and no percentage are reported
 #   a percentage is reported only when the verdict is not "none" and R^2 >= 0.90
+#   diffuse-reflectance references can give at most "possible"
 HQI_ID, HQI_POSSIBLE = 70.0, 40.0
 R2_ID, R2_POSSIBLE, R2_QUANT = 0.95, 0.80, 0.90
 
@@ -50,18 +51,37 @@ def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> An
             "range (700-1850 and 2700-3700 cm-1); missing parts were interpolated.")
 
     hits = library_match(prep["norm"], refs)
+    # Composition: unmixing over the whole library (Beer-Lambert additivity).
     cls = cls_unmix(prep["norm"], refs)
 
-    apis = [r for r in cls.refs if r.is_api]
-    main = apis[0] if apis else cls.refs[0]
+    # Identity comes from the library match; the unmixing gives the composition.
+    top = hits[0]["ref"]
+    main = top
+    if not top.is_api:
+        share = dict(zip((r.id for r in cls.refs), cls.fractions))
+        apis = [h for h in hits
+                if h["ref"].is_api and share.get(h["ref"].id, 0) >= 10
+                and h["hqi"] >= HQI_POSSIBLE and h["hqi"] >= 0.75 * hits[0]["hqi"]]
+        if apis:
+            main = apis[0]["ref"]          # a tablet: report its drug, not the diluent
     main_hqi = next(h["hqi"] for h in hits if h["ref"].id == main.id)
+    if main.id not in [r.id for r in cls.refs]:
+        # the matched compound must be part of the composition it is reported in
+        cls = cls_unmix(prep["norm"], (main,) + tuple(cls.refs))
+    apis = [r for r in cls.refs if r.is_api]
     r2 = cls.r2
-    if r2 >= R2_ID or main_hqi >= HQI_ID:
+    if main_hqi >= HQI_ID or (r2 >= R2_ID and main_hqi >= HQI_POSSIBLE):
         verdict = "identified"
-    elif r2 >= R2_POSSIBLE or main_hqi >= HQI_POSSIBLE:
+    elif main_hqi >= HQI_POSSIBLE or (r2 >= R2_QUANT and main_hqi >= 25):
         verdict = "possible"
     else:
         verdict = "none"
+    if verdict == "identified" and main.low_quality:
+        verdict = "possible"
+        warnings.append(
+            f"The {main.name} reference is a diffuse-reflectance spectrum (the only solid "
+            "spectrum NIST has); its bands are distorted compared with KBr / ATR spectra, "
+            "so it can suggest but not confirm the identity.")
     quantified = verdict != "none" and r2 >= R2_QUANT
 
     if verdict == "none":
