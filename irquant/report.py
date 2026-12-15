@@ -323,7 +323,13 @@ def _quant_blocks(blocks, an, main, main_f):
         blocks.append(B("key", f"CLS result **not reported**: fit R² = {c.r2:.3f} < {R2_QUANT:.2f}, "
                         "so the numbers above are not reliable."))
     if c.dropped:
-        blocks.append(B("text", "Tested and rejected (< 2 %): " + ", ".join(r.name for r in c.dropped) + "."))
+        names = list(dict.fromkeys(r.name for r in c.dropped))
+        shown = ", ".join(names[:12]) + (f" and {len(names) - 12} more" if len(names) > 12 else "")
+        blocks.append(B("text", "Tested and rejected (< 2 %): " + shown + "."))
+    blocks.append(B("text",
+        "Each remaining component was kept only if it improves the fit by ΔR² ≥ 0.004 "
+        "(backward elimination). Otherwise least squares spreads the noise of a measurement, "
+        "or of a traced picture, over many small false components."))
     blocks.append(B("image", fig_fit(an), caption="Figure 2. CLS fit; shaded areas are each "
                     "component's contribution, gold band = marker band used in 4b."))
 

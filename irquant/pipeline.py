@@ -9,7 +9,7 @@ from . import hooke
 from .io import Spectrum
 from .library import Reference, load_library
 from .preprocess import GRID, atr_correct, prepare
-from .quantify import CLSResult, band_area, cls_unmix, library_match, marker_band
+from .quantify import CLSResult, band_area, cls_prune, cls_unmix, library_match, marker_band
 
 
 @dataclass
@@ -84,6 +84,7 @@ def analyse(spectrum: Spectrum, refs: tuple[Reference, ...] | None = None) -> An
     if main.compound not in [r.compound for r in cls.refs]:
         # the matched compound must be part of the composition it is reported in
         cls = cls_unmix(prep["norm"], (main,) + tuple(cls.refs))
+    cls = cls_prune(prep["norm"], refs, cls, keep=main.compound)
     apis = [r for r in cls.refs if r.is_api]
     r2 = cls.r2
     if main_hqi >= HQI_ID or (r2 >= R2_ID and main_hqi >= HQI_POSSIBLE):

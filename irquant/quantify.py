@@ -157,6 +157,39 @@ def cls_unmix(sample_norm: np.ndarray, refs: tuple[Reference, ...]) -> CLSResult
                      rmse=float(np.sqrt((res ** 2).mean())), dropped=dropped)
 
 
+MIN_R2_GAIN = 0.004   # a component must improve the fit by at least this much
+
+
+def cls_prune(sample_norm: np.ndarray, refs: tuple[Reference, ...], fit: CLSResult,
+              keep: str | None = None) -> CLSResult:
+    """Backward elimination: remove, one at a time, the compound whose removal
+    lowers R^2 least, while that loss is below MIN_R2_GAIN; then refit.
+
+    With a large library, least squares spreads the noise of a traced picture
+    over many small "components" (a pure caffeine picture came out as 79 %
+    caffeine + six compounds at 3-6 %). Components that do not measurably
+    improve the fit are not evidence of a real ingredient. `keep` (the
+    identified compound) is never removed."""
+    c = fit
+    while True:
+        comps = list(dict.fromkeys(r.compound for r in c.refs))
+        if len(comps) <= 1:
+            return c
+        trials = []
+        for k in comps:
+            if k == keep:
+                continue
+            rest = tuple(r for r in refs if r.compound in comps and r.compound != k)
+            c2 = cls_unmix(sample_norm, rest)
+            trials.append((c.r2 - c2.r2, c2))
+        if not trials:
+            return c
+        loss, c2 = min(trials, key=lambda t: t[0])
+        if loss >= MIN_R2_GAIN:
+            return c
+        c = c2
+
+
 def marker_band(api: Reference, others: list[Reference], half_width: float = 12.0) -> dict:
     """Pick the API band least overlapped by the other components."""
     a = api.prep["norm"]

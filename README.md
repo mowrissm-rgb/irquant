@@ -36,30 +36,40 @@ IRQuant reports, in lab-notebook form (formula → substituted values → answer
 
 ### Identification on independent real spectra
 
-`python validation/validate_identification.py`: for library compounds that NIST holds
-more than one solid spectrum of, the extra spectra (another laboratory or method, never
-part of the library) are identified as unknowns, as a data file, as NIST's own plot
-picture, and as a redrawn journal-style picture.
+`python validation/validate_identification.py`: each unknown is a real spectrum that is
+**not** in the library, identified as a data file, as NIST's own plot picture (where one
+exists) and as a redrawn %T picture.
 
 | Unknown samples | Input | Correct compound ranked 1st | App's final answer correct |
 |---|---|---|---|
-| 14 transmission spectra (KBr / mull, like a college FTIR) | data file | 93 % | 86 % |
-| | NIST plot picture | 93 % | 79 % |
-| | journal-style picture | 93 % | 86 % |
-| 7 PNNL diffuse-reflectance spectra | data file | 29 % | 29 % |
+| 14 KBr / mull spectra from another NIST lab | data file | 93 % | 93 % |
+| | NIST plot picture | 86 % | 86 % |
+| | %T picture | 93 % | 86 % |
+| 16 SWGDRUG **ATR** spectra, library holding only NIST KBr/mull spectra of them | data file | 81 % | 81 % |
+| | %T picture | 81 % | 81 % |
+| 14 NIST KBr/mull spectra, library holding only SWGDRUG ATR spectra of them | data file | 86 % | 86 % |
+| | NIST plot picture | 57 % | 50 % |
+| | %T picture | 57 % (93 % in top 3) | 57 % |
+| 7 PNNL diffuse-reflectance spectra | data file | 14 % | 14 % |
 
-Diffuse reflectance of neat powders distorts the bands (saturation, inverted bands), so
-those spectra do not match transmission references; ordinary KBr / ATR measurements are
-not affected. "Final answer correct" counts "identified" and "possible match" with the
-right name; a "not in library" answer for a library compound counts as wrong.
+* The cross-technique rows remove the compound's own technique from the library, which is
+  harder than real use: the app holds NIST *and* SWGDRUG spectra wherever both exist.
+* Most remaining errors are chemical near-twins: phenobarbital / barbital, citric /
+  tartaric acid, benzocaine / procaine, mannitol / sorbitol, caffeine / theophylline. When
+  two compounds score within 5 HQI points the app answers "possible match" and names both.
+* Confident wrong answers ("identified" but wrong): 4 of 137 tests, all from pictures
+  (phenobarbital → barbital twice, benzoic acid → stearic acid, caffeine → theophylline).
+* Diffuse reflectance of neat powders distorts bands (saturation, inversion); ordinary
+  KBr / ATR measurements are not affected.
 
 ### Quantitation
 
 | Test | Result |
 |---|---|
 | Simulated tablets (known mixtures of library spectra, CSV) | recovered within 2 % w/w, R² ≥ 0.99 |
-| Same tablet as a **graph picture** (digitised) | 60 % vs 65 % true (part goes to phenacetin, paracetamol's near-twin) |
-| **Real** paracetamol spectrum from another lab and method (PNNL diffuse reflectance) | named as a possible match; quantity **not reported** (R² too low) |
+| Same tablet as a **graph picture** (digitised) | 64 % vs 65 % true |
+| Pure caffeine / diclofenac / paracetamol ATR spectra drawn as %T pictures | 100 / 100 / 92 % (ibuprofen: identified, quantity not reported, R² 0.90) |
+| Pure benzocaine KBr spectrum from another laboratory | identified; quantity **not reported** (R² 0.90 < 0.95) |
 
 Identification transfers between instruments; quantitation needs reference spectra
 recorded **on the same instrument and method as the samples** (see Roadmap). The
